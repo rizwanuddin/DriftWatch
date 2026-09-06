@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Driftwatch — Log (Night)</title>
+  <style>
+    :root {
+      --paper: #171c17;
+      --paper-raised: #1f251f;
+      --rule: #4a5a4a;
+      --rule-light: #333d33;
+      --ink: #e7ece3;
+      --ink-muted: #a3b59e;
+      --ink-faint: #798c76;
+      --navy: #8b9bdb;
+      --brick: #e08468;
+      --moss: #93b57c;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: var(--sans);
+      color: var(--ink);
+      background-color: var(--paper);
+      background-image:
+        linear-gradient(rgba(231,236,227,0.045) 1.5px, transparent 1.5px),
+        linear-gradient(90deg, rgba(231,236,227,0.045) 1.5px, transparent 1.5px);
+      background-size: 24px 24px;
+      min-height: 100vh;
+    }
+
+    .sheet {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 40px 28px 60px;
+    }
+
+    /* MASTHEAD */
+    .masthead {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      padding-bottom: 14px;
+      border-bottom: 4px solid var(--ink);
+      margin-bottom: 6px;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    .masthead h1 {
+      font-family: var(--mono);
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+    }
+
+    .masthead .meta {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--ink-faint);
+      text-align: right;
+      line-height: 1.5;
+    }
+
+    .rule-thin {
+      border-bottom: 2px solid var(--rule);
+      margin-bottom: 22px;
+    }
+
+    /* TRACKING ROW */
+    .tracking-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 16px 0;
+      flex-wrap: wrap;
+    }
+
+    .field-label {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ink-faint);
+    }
+
+    select, input {
+      font-family: var(--sans);
+      background: var(--paper-raised);
+      border: 2px solid var(--rule);
+      color: var(--ink);
+      border-radius: 3px;
+      padding: 7px 11px;
+      font-size: 13.5px;
+    }
+
+    select { min-width: 210px; cursor: pointer; }
+
+    select:focus, input:focus {
+      outline: none;
+      border-color: var(--navy);
+    }
+
+    .toggle-link {
+      background: none;
+      border: none;
+      font-family: var(--mono);
+      color: var(--ink-muted);
+      font-size: 12px;
+      cursor: pointer;
+      text-decoration: underline;
+      text-decoration-color: var(--rule);
+      text-underline-offset: 3px;
+      padding: 4px 0;
+    }
+
+    .toggle-link:hover { color: var(--navy); }
+
+    #addEntityPanel {
+      display: none;
+      gap: 10px;
+      padding: 4px 0 20px;
+      flex-wrap: wrap;
+      align-items: center;
+      border-bottom: 2px solid var(--rule);
+      margin-bottom: 20px;
+    }
+
+    #addEntityPanel input { flex: 1; min-width: 170px; }
+
+    .btn-log {
+      font-family: var(--mono);
+      background: var(--navy);
+      color: var(--paper);
+      border: none;
+      border-radius: 3px;
+      padding: 8px 16px;
+      font-size: 12.5px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn-log:hover { background: #223058; }
+    .btn-log:disabled { background: var(--rule); color: var(--ink-faint); cursor: not-allowed; }
+
+    #addStatus {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      width: 100%;
+    }
+
+    /* LOG ENTRY FIELDS (dotted-leader stat list) */
+    .log-fields {
+      margin: 22px 0 6px;
+    }
+
+    .log-field {
+      display: flex;
+      align-items: baseline;
+      padding: 7px 0;
+      font-size: 14px;
+    }
+
+    .log-field .k {
+      color: var(--ink-muted);
+      white-space: nowrap;
+    }
+
+    .log-field .leader {
+      flex: 1;
+      border-bottom: 2px dotted var(--ink-faint);
+      margin: 0 8px;
+      transform: translateY(-4px);
+    }
+
+    .log-field .v {
+      font-family: var(--mono);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .log-field .v.attention { color: var(--brick); }
+
+    .log-field .sub {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--ink-faint);
+      margin-left: 8px;
+    }
+
+    /* KEY FINDING */
+    .finding {
+      margin: 20px 0 8px;
+      padding: 14px 0;
+      border-top: 2px dashed var(--rule);
+      border-bottom: 2px dashed var(--rule);
+    }
+
+    .finding .tag {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--ink-faint);
+      display: block;
+      margin-bottom: 6px;
+    }
+
+    .finding p {
+      font-size: 14.5px;
+      line-height: 1.65;
+    }
+
+    /* EXCERPTS (claims) */
+    .excerpts-heading {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--ink-faint);
+      margin: 26px 0 12px;
+    }
+
+    .excerpts {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 20px;
+    }
+
+    .excerpt-date {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--ink-faint);
+      margin-bottom: 8px;
+    }
+
+    .excerpt-date.attention { color: var(--brick); }
+
+    .excerpt-text {
+      font-size: 14.5px;
+      line-height: 1.65;
+      margin-bottom: 12px;
+    }
+
+    .excerpt-link {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      background: none;
+      border: 2px solid var(--rule);
+      color: var(--ink-muted);
+      border-radius: 3px;
+      padding: 6px 10px;
+      cursor: pointer;
+    }
+
+    .excerpt-link:hover { border-color: var(--navy); color: var(--navy); }
+
+    .excerpts-divider {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--ink-faint);
+      writing-mode: vertical-rl;
+    }
+
+    /* BASELINE */
+    .baseline-line {
+      margin-top: 22px;
+      font-size: 13.5px;
+      color: var(--ink-muted);
+    }
+
+    .baseline-line .k { font-family: var(--mono); font-size: 11.5px; color: var(--ink-faint); }
+    .baseline-line em { color: var(--navy); font-style: normal; }
+
+    /* CHART */
+    .chart-block {
+      margin-top: 30px;
+    }
+
+    .chart-container {
+      position: relative;
+      height: 520px;
+      background: var(--paper-raised);
+      border: 2px solid var(--rule);
+      padding: 16px;
+    }
+
+    .chart-footnote {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--ink-faint);
+      margin-top: 10px;
+      line-height: 1.9;
+    }
+
+    .chart-footnote .swatch {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+
+
+    /* STATUS BANNER */
+    #banner {
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+      padding: 10px 12px;
+      margin: 0 0 18px;
+      border-radius: 3px;
+      border-left: 4px solid var(--brick);
+      background: var(--paper-raised);
+      color: var(--ink-muted);
+    }
+
+    #banner.warn { border-left-color: #c9a227; }
+    #banner[hidden] { display: none !important; }
+
+    @media (max-width: 760px) {
+      .excerpts { grid-template-columns: 1fr; }
+      .excerpts-divider { writing-mode: horizontal-tb; margin: -4px 0; }
+      .chart-container { height: 360px; }
+      .masthead { flex-direction: column; align-items: flex-start; }
+      .masthead .meta { text-align: left; }
+    }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+
+    <div class="masthead">
+      <h1>Driftwatch — field log</h1>
+      <div class="meta" id="logMeta">entry · semantic drift record</div>
+    </div>
+    <div class="rule-thin"></div>
+
+    <div id="banner" hidden></div>
+
+    <div class="tracking-row">
+      <span class="field-label">subject</span>
+      <select id="entitySelect"></select>
+      <button class="toggle-link" onclick="toggleAddPanel()">log a new subject</button>
+    </div>
+
+    <div id="addEntityPanel">
+      <input id="newEntityName" type="text" maxlength="100" autocomplete="off" placeholder="name, e.g. Nvidia">
+      <input id="newEntityTerms" type="text" maxlength="2000" autocomplete="off" placeholder="search terms, comma separated">
+      <button class="btn-log" id="addEntityBtn" onclick="addNewEntity()">add &amp; fetch</button>
+      <p id="addStatus"></p>
+    </div>
+
+    <p id="subtitle" style="font-size: 13px; color: var(--ink-faint); font-family: var(--mono);">tracking semantic drift over time</p>
+
+    <div class="log-fields">
+      <div class="log-field" id="drift-card">
+        <span class="k">current reading</span>
+        <span class="leader"></span>
+        <span class="v">--</span>
+        <span class="sub" id="drift-status">loading…</span>
+      </div>
+      <div class="log-field">
+        <span class="k">articles logged</span>
+        <span class="leader"></span>
+        <span class="v" id="article-count">--</span>
+      </div>
+      <div class="log-field">
+        <span class="k">status</span>
+        <span class="leader"></span>
+        <span class="v" id="status-text">loading…</span>
+        <span class="sub" id="status-emoji"></span>
+      </div>
+    </div>
+
+    <div class="finding">
+      <span class="tag">observation</span>
+      <p id="key-finding-text">Analyzing messaging patterns…</p>
+    </div>
+
+    <p class="excerpts-heading">oldest vs. most recent entry</p>
+    <div class="excerpts">
+      <div class="excerpt old">
+        <div class="excerpt-date" id="old-date">loading…</div>
+        <div class="excerpt-text" id="old-quote">Fetching oldest statement…</div>
+        <button class="excerpt-link" onclick="openArticle('old')">view source</button>
+      </div>
+
+      <div class="excerpts-divider">vs</div>
+
+      <div class="excerpt new">
+        <div class="excerpt-date attention" id="new-date">loading…</div>
+        <div class="excerpt-text" id="new-quote">Fetching newest statement…</div>
+        <button class="excerpt-link" onclick="openArticle('new')">view source</button>
+      </div>
+    </div>
+
+    <p class="baseline-line"><span class="k">baseline —</span> <em id="baseline">Loading baseline…</em></p>
+
+    <div class="chart-block">
+      <div class="chart-container">
+        <canvas id="driftChart"></canvas>
+      </div>
+      <p class="chart-footnote">
+        <span class="swatch" style="background:rgba(95,122,82,0.5);"></span>normal range &nbsp;
+        <span class="swatch" style="background:#a34a3a;"></span>most recent 8 entries &nbsp;
+        — red above the moss band means recent coverage reads differently than usual — click a point to open its source
+      </p>
+    </div>
+
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    // Chart.js comes from a CDN. If that CDN is blocked/offline, `Chart` is
+    // undefined - and this used to be the FIRST statement in the script, so
+    // the whole file threw here and not a single line of dashboard logic ever
+    // ran. The page just sat on "loading..." forever. Guard it: no chart is
+    // survivable, a dead page is not.
+    const CHART_AVAILABLE = typeof Chart !== 'undefined';
+    if (CHART_AVAILABLE) {
+      Chart.defaults.color = '#a3b59e';
+      Chart.defaults.font.family = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    }
+
+    // Served by uvicorn (or deployed), the page and the API share an origin,
+    // so relative paths just work. Opened straight off disk as file://, they
+    // do NOT - fetch('/entities') would resolve to file:///entities. Fall back
+    // to the local dev server so double-clicking dashboard.html still works.
+    const API_BASE = location.protocol === 'file:' ? 'http://127.0.0.1:8000' : '';
+
+    // Every network call gets a hard deadline. Without this a hung backend
+    // (DB pool waiting on an unreachable Supabase host, model still loading)
+    // leaves fetch() pending forever and the page sits on "loading..." with
+    // no error anywhere - the "frontend doesn't respond" symptom.
+    const FETCH_TIMEOUT_MS = 20000;
+    const INGEST_TIMEOUT_MS = 240000;
+
+    let timelineData = [];
+    let oldestArticle = null;
+    let newestArticle = null;
+    let chartInstance = null;
+    let currentEntityName = '';
+    let activeEntityId = null;
+
+    class ApiError extends Error {
+      constructor(message, status) { super(message); this.status = status; }
+    }
+
+    function setBanner(msg, kind = 'error') {
+      const el = document.getElementById('banner');
+      if (!msg) { el.hidden = true; el.textContent = ''; return; }
+      el.hidden = false;
+      el.className = kind;
+      el.textContent = msg;
+    }
+
+    /**
+     * Single choke point for backend calls. Enforces: a timeout, an HTTP
+     * status check, and a JSON parse guard. Previously every call did a bare
+     * `await fetch(...)` then `.json()`, so a 500 (HTML body) or a dead
+     * server threw inside an unawaited async function and died silently.
+     */
+    async function api(path, opts = {}, timeoutMs = FETCH_TIMEOUT_MS) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      let res;
+      try {
+        res = await fetch(`${API_BASE}${path}`, { ...opts, signal: ctrl.signal });
+      } catch (e) {
+        throw new ApiError(
+          e.name === 'AbortError'
+            ? `${path} did not answer within ${Math.round(timeoutMs / 1000)}s`
+            : `cannot reach the API at ${path || '/'} - is uvicorn running on this origin?`,
+          0
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+
+      const body = await res.text();
+      let json = null;
+      try { json = body ? JSON.parse(body) : null; } catch (_) { /* non-JSON body */ }
+
+      if (!res.ok) {
+        const detail = (json && (json.detail || json.error)) || body.slice(0, 200) || res.statusText;
+        throw new ApiError(`${path} -> ${res.status} ${detail}`, res.status);
+      }
+      if (json === null) {
+        throw new ApiError(`${path} returned a non-JSON body`, res.status);
+      }
+      return json;
+    }
+
+    /** Ask /health so the banner can name which dependency is actually down. */
+    async function diagnose() {
+      try {
+        const h = await api('/health', {}, 8000);
+        return ` (db: ${h.database}, redis: ${h.redis})`;
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function toggleAddPanel() {
+      const panel = document.getElementById('addEntityPanel');
+      panel.style.display = panel.style.display === 'flex' ? 'none' : 'flex';
+    }
+
+    function movingAverage(data, windowSize) {
+      return data.map((_, i) => {
+        const start = Math.max(0, i - windowSize + 1);
+        const window = data.slice(start, i + 1);
+        return window.reduce((a, b) => a + b, 0) / window.length;
+      });
+    }
+
+    function mean(arr) {
+      if (!arr.length) return 0;
+      return arr.reduce((a, b) => a + b, 0) / arr.length;
+    }
+
+    function stdDev(arr, avg) {
+      if (!arr.length) return 0;
+      const variance = arr.reduce((sum, x) => sum + (x - avg) ** 2, 0) / arr.length;
+      return Math.sqrt(variance);
+    }
+
+    /** A row's best-available timestamp. published_at is frequently NULL
+     *  (SerpApi hands back relative dates the worker can't parse), so fall
+     *  back to ingested_at instead of dropping the row on the floor. */
+    function rowTime(r) {
+      return r.published_at || r.ingested_at || null;
+    }
+
+    function validScore(value) {
+      const score = Number(value);
+      return Number.isFinite(score) && score >= 0 && score <= 2 ? score : null;
+    }
+
+    function formatDate(dateStr) {
+      if (!dateStr) return 'undated';
+      const d = new Date(dateStr);
+      if (isNaN(d)) return 'undated';
+      return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+    }
+
+    function updateLogMeta() {
+      const now = new Date();
+      document.getElementById('logMeta').textContent = `entry - ${now.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}`;
+    }
+
+    /** Renders a real, finished empty state. The old code left every field
+     *  reading "loading..." forever whenever there was nothing to show. */
+    function renderEmpty(message) {
+      timelineData = [];
+      oldestArticle = null;
+      newestArticle = null;
+      document.getElementById('drift-card').innerHTML =
+        '<span class="k">current reading</span><span class="leader"></span><span class="v">--</span><span class="sub">no data</span>';
+      document.getElementById('article-count').textContent = '0';
+      document.getElementById('status-text').textContent = '--';
+      document.getElementById('status-emoji').textContent = '';
+      document.getElementById('key-finding-text').textContent = message;
+      document.getElementById('old-date').textContent = '--';
+      document.getElementById('old-quote').textContent = 'nothing logged yet';
+      document.getElementById('new-date').textContent = '--';
+      document.getElementById('new-quote').textContent = 'nothing logged yet';
+      document.getElementById('baseline').textContent = 'no baseline yet';
+      if (chartInstance) { chartInstance.destroy(); chartInstance = null; }
+    }
+
+    function generateKeyFinding() {
+      if (!oldestArticle || !newestArticle) return;
+      const oldDate = formatDate(rowTime(oldestArticle));
+      const newDate = formatDate(rowTime(newestArticle));
+      const findingText = `${currentEntityName}'s messaging shifted between ${oldDate} and ${newDate}. Compare the oldest and newest statements below to see how the framing changed.`;
+      document.getElementById('key-finding-text').textContent = findingText;
+    }
+
+    function updateStatCards() {
+      const scores = timelineData.map(r => validScore(r.drift_score));
+      const currentScore = scores[scores.length - 1] ?? 0;
+
+      let statusText = 'stable';
+      if (currentScore > 0.6) {
+        statusText = 'high drift';
+      } else if (currentScore > 0.35) {
+        statusText = 'moderate drift';
+      }
+
+      const avg = mean(scores);
+      const isAbove = currentScore > avg;
+
+      document.getElementById('drift-card').innerHTML = `
+        <span class="k">current reading</span>
+        <span class="leader"></span>
+        <span class="v ${isAbove ? 'attention' : ''}">${currentScore.toFixed(2)}</span>
+        <span class="sub" id="drift-status">${isAbove ? 'above normal' : 'within normal'}</span>
+      `;
+
+      document.getElementById('article-count').textContent = timelineData.length;
+      document.getElementById('status-text').textContent = statusText;
+      document.getElementById('status-emoji').textContent = '';
+    }
+
+    function updateClaimComparison() {
+      if (!oldestArticle || !newestArticle) return;
+      const clip = t => (t || '').slice(0, 150) + ((t || '').length > 150 ? '...' : '');
+      document.getElementById('old-date').textContent = formatDate(rowTime(oldestArticle));
+      document.getElementById('old-quote').textContent = clip(oldestArticle.text) || '(no text)';
+      document.getElementById('new-date').textContent = formatDate(rowTime(newestArticle));
+      document.getElementById('new-quote').textContent = clip(newestArticle.text) || '(no text)';
+    }
+
+    function openArticle(which) {
+      const article = which === 'old' ? oldestArticle : newestArticle;
+      if (article && article.url) {
+        window.open(article.url, '_blank', 'noopener,noreferrer');
+      } else {
+        setBanner('No source URL stored for that entry.', 'warn');
+      }
+    }
+
+    async function loadEntities() {
+      const json = await api('/entities');
+      const entities = Array.isArray(json.entities) ? json.entities : [];
+      const select = document.getElementById('entitySelect');
+      select.innerHTML = '';
+      entities.forEach(e => {
+        const opt = document.createElement('option');
+        opt.value = e.id;
+        opt.textContent = e.name;
+        select.appendChild(opt);
+      });
+
+      select.onchange = () => loadDashboard(select.value); // onchange REPLACES, never stacks duplicate handlers
+
+      if (entities.length > 0) {
+        await loadDashboard(select.value);
+      } else {
+        document.getElementById('subtitle').textContent = 'tracking semantic drift over time';
+        renderEmpty('No subject logged yet. Use "log a new subject" above to fetch articles.');
+      }
+      return entities;
+    }
+
+    async function loadBaseline(entityId) {
+      try {
+        const json = await api(`/baseline/${entityId}`);
+        if (String(entityId) !== activeEntityId) return; // a newer selection took over, discard this stale response
+        document.getElementById('baseline').textContent = json.baseline_text || 'No baseline computed yet.';
+      } catch (e) {
+        if (String(entityId) === activeEntityId) {
+          document.getElementById('baseline').textContent = `Could not load baseline - ${e.message}`;
+        }
+      }
+    }
+
+    async function loadChart(entityId) {
+      try {
+        const json = await api(`/drift/${entityId}`);
+
+        if (String(entityId) !== activeEntityId) return; // a newer selection took over, discard this stale response
+
+        const rows = (Array.isArray(json.timeline) ? json.timeline : [])
+          .map(r => ({ ...r, drift_score: validScore(r.drift_score), _t: rowTime(r) }))
+          .filter(r => r.drift_score !== null);
+        const dated = rows.filter(r => r._t);
+        // Keep undated rows rather than filtering them out - the backend
+        // having data while the chart says "no data" was the core bug.
+        timelineData = dated.length
+          ? dated.slice().sort((a, b) => new Date(a._t) - new Date(b._t))
+          : rows;
+
+        if (timelineData.length === 0) {
+          renderEmpty('No data yet for this subject.');
+          return;
+        }
+
+        if (dated.length && dated.length < rows.length) {
+          setBanner(`${rows.length - dated.length} of ${rows.length} entries had no usable date and are not plotted.`, 'warn');
+        }
+
+        oldestArticle = timelineData[0];
+        newestArticle = timelineData[timelineData.length - 1];
+
+        updateStatCards();
+        updateClaimComparison();
+        generateKeyFinding();
+
+        const labels = timelineData.map((r, i) => (r._t ? String(r._t).slice(0, 10) : `#${i + 1}`));
+        const scores = timelineData.map(r => r.drift_score);
+        const smoothed = movingAverage(scores, 7);
+        const texts = timelineData.map(r => r.text);
+        const urls = timelineData.map(r => r.url || '');
+
+        const avg = mean(scores);
+        const sd = stdDev(scores, avg);
+        const RECENT = 8;
+        const pointColors = scores.map((_, i) => i >= scores.length - RECENT ? '#e08468' : 'rgba(163,181,158,0.35)');
+        const pointRadii = scores.map((_, i) => i >= scores.length - RECENT ? 5 : 2);
+
+        if (!CHART_AVAILABLE) {
+          setBanner('Chart.js failed to load from the CDN - numbers and excerpts still work, the graph does not.', 'warn');
+          return;
+        }
+
+        if (chartInstance) chartInstance.destroy();
+
+        chartInstance = new Chart(document.getElementById('driftChart'), {
+          type: 'line',
+          data: {
+            labels: labels,
+            datasets: [
+              { label: 'Normal range', data: scores.map(() => avg + sd), borderColor: 'transparent', backgroundColor: 'rgba(147,181,124,0.18)', pointRadius: 0, fill: '+1' },
+              { label: '_lower', data: scores.map(() => avg - sd), borderColor: 'transparent', pointRadius: 0, fill: false },
+              { label: 'Typical level', data: scores.map(() => avg), borderColor: '#93b57c', borderDash: [5, 4], pointRadius: 0, borderWidth: 1.5 },
+              { label: 'Raw drift score', data: scores, borderColor: 'rgba(163,181,158,0.35)', pointBackgroundColor: pointColors, pointRadius: pointRadii, tension: 0.1 },
+              { label: 'Moving average', data: smoothed, borderColor: '#8b9bdb', borderWidth: 2.5, pointRadius: 0, tension: 0.3 }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            onHover: (event, elements) => {
+              if (event.native && event.native.target) {
+                event.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+              }
+            },
+            onClick: (event, elements) => {
+              if (elements.length > 0) {
+                const url = urls[elements[0].index];
+                if (url) window.open(url, '_blank', 'noopener,noreferrer');
+              }
+            },
+            plugins: {
+              legend: { labels: { filter: item => item.text !== '_lower', padding: 14, usePointStyle: true, font: { family: "ui-monospace, monospace", size: 11 } } },
+              tooltip: {
+                backgroundColor: '#1f251f',
+                borderColor: '#4a5a4a',
+                borderWidth: 1,
+                titleColor: '#e7ece3',
+                bodyColor: '#a3b59e',
+                titleFont: { family: "-apple-system, sans-serif" },
+                bodyFont: { family: "-apple-system, sans-serif" },
+                callbacks: { label: ctx => texts[ctx.dataIndex] ? texts[ctx.dataIndex].slice(0, 80) + '...' : `Drift: ${ctx.formattedValue}` }
+              }
+            },
+            scales: {
+              y: {
+                beginAtZero: true, suggestedMax: 1,
+                title: { display: true, text: 'drift score', color: '#798c76', font: { size: 11 } },
+                grid: { color: 'rgba(231,236,227,0.07)' },
+                ticks: { color: '#798c76', font: { size: 10.5 } }
+              },
+              x: {
+                ticks: { maxTicksLimit: 15, color: '#798c76', font: { size: 10.5 } },
+                grid: { color: 'rgba(231,236,227,0.05)' }
+              }
+            }
+          }
+        });
+      } catch (e) {
+        console.error('Failed to load drift data:', e);
+        if (String(entityId) !== activeEntityId) return;
+        renderEmpty(`Could not load drift data - ${e.message}${await diagnose()}`);
+        setBanner(e.message, 'error');
+      }
+    }
+
+    async function loadDashboard(entityId) {
+      const select = document.getElementById('entitySelect');
+      currentEntityName = select.options[select.selectedIndex]?.textContent || '';
+      activeEntityId = String(entityId); // this is the only entity allowed to render from now on
+
+      // reset immediately so stale content from the previous entity never lingers on screen mid-fetch
+      document.getElementById('subtitle').textContent = `tracking semantic drift in ${currentEntityName}'s messaging`;
+      document.getElementById('baseline').textContent = 'Loading baseline...';
+      document.getElementById('key-finding-text').textContent = 'Loading...';
+      setBanner(null);
+
+      await Promise.allSettled([loadBaseline(entityId), loadChart(entityId)]);
+    }
+
+    let isAdding = false;
+
+    /** Polls until the worker has stored something. Tolerates transient
+     *  failures instead of aborting the whole add flow on the first blip. */
+    async function waitForData(entityId, maxAttempts = 15, intervalMs = 2000) {
+      let consecutiveErrors = 0;
+      for (let i = 0; i < maxAttempts; i++) {
+        try {
+          const json = await api(`/drift/${entityId}`, {}, 10000);
+          consecutiveErrors = 0;
+          if (json.timeline && json.timeline.length > 0) return true;
+        } catch (e) {
+          if (++consecutiveErrors >= 3) throw e;
+        }
+        await new Promise(r => setTimeout(r, intervalMs));
+      }
+      return false;
+    }
+
+    async function addNewEntity() {
+      if (isAdding) return; // guard against double-click firing this twice
+
+      const name = document.getElementById('newEntityName').value.trim();
+      const termsRaw = document.getElementById('newEntityTerms').value.trim();
+      if (!name || !termsRaw) {
+        setBanner('Enter both a name and at least one search term.', 'warn');
+        return;
+      }
+      const search_terms = termsRaw.split(',').map(t => t.trim()).filter(Boolean);
+      const status = document.getElementById('addStatus');
+      const btn = document.getElementById('addEntityBtn');
+
+      isAdding = true;
+      btn.disabled = true;
+      btn.textContent = 'working...';
+      setBanner(null);
+
+      try {
+        status.textContent = 'setting up...';
+        const created = await api('/entities', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, search_terms })
+        });
+
+        status.textContent = `searching for "${name}"...`;
+        const ingest = await api(`/trigger-ingest/${created.id}`, { method: 'POST' }, INGEST_TIMEOUT_MS);
+
+        const queued = (ingest.results || []).filter(r => r.queued).length;
+        if (queued === 0) {
+          status.textContent = 'no articles found for those terms - try different ones.';
+          await loadEntities();
+          return;
+        }
+
+        status.textContent = 'analyzing articles...';
+        const gotData = await waitForData(created.id);
+
+        if (!gotData) console.warn('no rows yet - is the worker running? (python3 -m app.worker)');
+        status.textContent = gotData
+          ? 'done.'
+          : 'still working on it - give it a moment, then re-select the subject.';
+
+        await loadEntities();
+        const select = document.getElementById('entitySelect');
+        select.value = created.id;
+        await loadDashboard(created.id);
+      } catch (e) {
+        console.error(e);
+        const hint = e.status === 429 ? '' : await diagnose();
+        status.textContent = `failed: ${e.message}${hint}`;
+        setBanner(`${e.message}${hint}`, 'error');
+      } finally {
+        isAdding = false;
+        btn.disabled = false;
+        btn.textContent = 'add & fetch';
+      }
+    }
+
+    async function resetAndLoad() {
+      // Wipe everything on every page load/refresh, so data only ever
+      // exists for whatever was most recently searched. A failure here
+      // must NOT prevent loadEntities() from running - that's what used to
+      // leave the whole page frozen on "loading..." with nothing in console.
+      try {
+        await api('/reset', { method: 'POST' });
+      } catch (e) {
+        console.warn('reset failed:', e);
+        setBanner(`Could not reset the database - ${e.message}`, 'warn');
+      }
+
+      try {
+        await loadEntities();
+      } catch (e) {
+        console.error('entities failed:', e);
+        renderEmpty(`Backend not responding - ${e.message}${await diagnose()}`);
+        setBanner(`${e.message}`, 'error');
+        console.error('start the API with: uvicorn app.main:app --reload');
+      }
+    }
+
+    updateLogMeta();
+    resetAndLoad();
+  </script>
+</body>
+</html>
