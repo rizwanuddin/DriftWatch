@@ -1,896 +1,1217 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Driftwatch — Log (Night)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light">
+  <title>DriftWatch — Narrative Intelligence</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <style>
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
+
     :root {
-      --paper: #171c17;
-      --paper-raised: #1f251f;
-      --rule: #4a5a4a;
-      --rule-light: #333d33;
-      --ink: #e7ece3;
-      --ink-muted: #a3b59e;
-      --ink-faint: #798c76;
-      --navy: #8b9bdb;
-      --brick: #e08468;
-      --moss: #93b57c;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --bg: #f6f5ff;
+      --surface: rgba(255, 255, 255, 0.88);
+      --surface-solid: #ffffff;
+      --line: #e8e6f5;
+      --line-strong: #dcd8ee;
+      --ink: #17143b;
+      --muted: #716d8d;
+      --faint: #9a96b2;
+      --violet: #713bff;
+      --violet-deep: #5320df;
+      --blue: #176cff;
+      --cyan: #06b8d4;
+      --pink: #ef3f8f;
+      --orange: #ff7a22;
+      --lime: #79c91b;
+      --green: #0dbb82;
+      --red: #eb4b62;
+      --shadow: 0 16px 45px rgba(68, 48, 145, 0.10);
+      --shadow-soft: 0 8px 24px rgba(68, 48, 145, 0.08);
+      --radius-xl: 24px;
+      --radius-lg: 18px;
+      --radius-md: 14px;
+      --sidebar: 92px;
+      --font-display: "Manrope", system-ui, sans-serif;
+      --font-body: "DM Sans", system-ui, sans-serif;
     }
 
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
 
     body {
-      font-family: var(--sans);
-      color: var(--ink);
-      background-color: var(--paper);
-      background-image:
-        linear-gradient(rgba(231,236,227,0.045) 1.5px, transparent 1.5px),
-        linear-gradient(90deg, rgba(231,236,227,0.045) 1.5px, transparent 1.5px);
-      background-size: 24px 24px;
+      margin: 0;
       min-height: 100vh;
-    }
-
-    .sheet {
-      max-width: 1200px;
-      margin: 0 auto;
-      padding: 40px 28px 60px;
-    }
-
-    /* MASTHEAD */
-    .masthead {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      padding-bottom: 14px;
-      border-bottom: 4px solid var(--ink);
-      margin-bottom: 6px;
-      flex-wrap: wrap;
-      gap: 14px;
-    }
-
-    .masthead h1 {
-      font-family: var(--mono);
-      font-size: 20px;
-      font-weight: 600;
-      letter-spacing: 0.03em;
-    }
-
-    .masthead .meta {
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--ink-faint);
-      text-align: right;
-      line-height: 1.5;
-    }
-
-    .rule-thin {
-      border-bottom: 2px solid var(--rule);
-      margin-bottom: 22px;
-    }
-
-    /* TRACKING ROW */
-    .tracking-row {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      padding: 16px 0;
-      flex-wrap: wrap;
-    }
-
-    .field-label {
-      font-family: var(--mono);
-      font-size: 12px;
-      color: var(--ink-faint);
-    }
-
-    select, input {
-      font-family: var(--sans);
-      background: var(--paper-raised);
-      border: 2px solid var(--rule);
       color: var(--ink);
-      border-radius: 3px;
-      padding: 7px 11px;
-      font-size: 13.5px;
+      font-family: var(--font-body);
+      background:
+        radial-gradient(circle at 18% 6%, rgba(108, 70, 255, 0.12), transparent 28%),
+        radial-gradient(circle at 92% 2%, rgba(239, 63, 143, 0.10), transparent 23%),
+        linear-gradient(145deg, #faf9ff 0%, var(--bg) 46%, #f2f8ff 100%);
     }
 
-    select { min-width: 210px; cursor: pointer; }
+    button, input, select { font: inherit; }
+    button { border: 0; }
+    a { color: inherit; }
+    [hidden] { display: none !important; }
 
-    select:focus, input:focus {
-      outline: none;
-      border-color: var(--navy);
-    }
+    .app-shell { min-height: 100vh; }
 
-    .toggle-link {
-      background: none;
-      border: none;
-      font-family: var(--mono);
-      color: var(--ink-muted);
-      font-size: 12px;
-      cursor: pointer;
-      text-decoration: underline;
-      text-decoration-color: var(--rule);
-      text-underline-offset: 3px;
-      padding: 4px 0;
-    }
-
-    .toggle-link:hover { color: var(--navy); }
-
-    #addEntityPanel {
-      display: none;
-      gap: 10px;
-      padding: 4px 0 20px;
-      flex-wrap: wrap;
+    .sidebar {
+      position: fixed;
+      inset: 0 auto 0 0;
+      z-index: 30;
+      width: var(--sidebar);
+      display: flex;
+      flex-direction: column;
       align-items: center;
-      border-bottom: 2px solid var(--rule);
-      margin-bottom: 20px;
+      padding: 22px 12px 18px;
+      background: rgba(255, 255, 255, 0.82);
+      border-right: 1px solid rgba(224, 220, 243, 0.9);
+      backdrop-filter: blur(18px);
     }
 
-    #addEntityPanel input { flex: 1; min-width: 170px; }
-
-    .btn-log {
-      font-family: var(--mono);
-      background: var(--navy);
-      color: var(--paper);
-      border: none;
-      border-radius: 3px;
-      padding: 8px 16px;
-      font-size: 12.5px;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-
-    .btn-log:hover { background: #223058; }
-    .btn-log:disabled { background: var(--rule); color: var(--ink-faint); cursor: not-allowed; }
-
-    #addStatus {
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--ink-muted);
-      width: 100%;
-    }
-
-    /* LOG ENTRY FIELDS (dotted-leader stat list) */
-    .log-fields {
-      margin: 22px 0 6px;
-    }
-
-    .log-field {
-      display: flex;
-      align-items: baseline;
-      padding: 7px 0;
-      font-size: 14px;
-    }
-
-    .log-field .k {
-      color: var(--ink-muted);
-      white-space: nowrap;
-    }
-
-    .log-field .leader {
-      flex: 1;
-      border-bottom: 2px dotted var(--ink-faint);
-      margin: 0 8px;
-      transform: translateY(-4px);
-    }
-
-    .log-field .v {
-      font-family: var(--mono);
-      font-weight: 600;
-      white-space: nowrap;
-    }
-
-    .log-field .v.attention { color: var(--brick); }
-
-    .log-field .sub {
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--ink-faint);
-      margin-left: 8px;
-    }
-
-    /* KEY FINDING */
-    .finding {
-      margin: 20px 0 8px;
-      padding: 14px 0;
-      border-top: 2px dashed var(--rule);
-      border-bottom: 2px dashed var(--rule);
-    }
-
-    .finding .tag {
-      font-family: var(--mono);
-      font-size: 10.5px;
-      color: var(--ink-faint);
-      display: block;
-      margin-bottom: 6px;
-    }
-
-    .finding p {
-      font-size: 14.5px;
-      line-height: 1.65;
-    }
-
-    /* EXCERPTS (claims) */
-    .excerpts-heading {
-      font-family: var(--mono);
-      font-size: 11.5px;
-      color: var(--ink-faint);
-      margin: 26px 0 12px;
-    }
-
-    .excerpts {
+    .brand-mark {
+      width: 52px;
+      height: 52px;
       display: grid;
-      grid-template-columns: 1fr auto 1fr;
-      gap: 20px;
+      place-items: center;
+      border-radius: 17px;
+      color: white;
+      background: linear-gradient(145deg, var(--violet), var(--blue));
+      box-shadow: 0 12px 28px rgba(88, 47, 226, 0.30);
+      font: 800 25px/1 var(--font-display);
+      letter-spacing: -3px;
     }
 
-    .excerpt-date {
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--ink-faint);
-      margin-bottom: 8px;
+    .side-nav {
+      width: 100%;
+      display: grid;
+      gap: 9px;
+      margin-top: 38px;
     }
 
-    .excerpt-date.attention { color: var(--brick); }
-
-    .excerpt-text {
-      font-size: 14.5px;
-      line-height: 1.65;
-      margin-bottom: 12px;
-    }
-
-    .excerpt-link {
-      font-family: var(--mono);
-      font-size: 11.5px;
-      background: none;
-      border: 2px solid var(--rule);
-      color: var(--ink-muted);
-      border-radius: 3px;
-      padding: 6px 10px;
-      cursor: pointer;
-    }
-
-    .excerpt-link:hover { border-color: var(--navy); color: var(--navy); }
-
-    .excerpts-divider {
+    .nav-item {
+      position: relative;
+      min-height: 62px;
       display: flex;
+      flex-direction: column;
       align-items: center;
       justify-content: center;
-      font-family: var(--mono);
-      font-size: 10px;
-      color: var(--ink-faint);
-      writing-mode: vertical-rl;
+      gap: 5px;
+      padding: 7px 4px;
+      color: #777292;
+      text-decoration: none;
+      border-radius: 16px;
+      transition: 180ms ease;
     }
 
-    /* BASELINE */
-    .baseline-line {
-      margin-top: 22px;
-      font-size: 13.5px;
-      color: var(--ink-muted);
+    .nav-item:hover { color: var(--violet); background: #f1edff; }
+    .nav-item.active { color: var(--violet); background: #eee9ff; }
+    .nav-item.active::before {
+      content: "";
+      position: absolute;
+      left: -12px;
+      width: 4px;
+      height: 30px;
+      border-radius: 0 8px 8px 0;
+      background: var(--violet);
     }
 
-    .baseline-line .k { font-family: var(--mono); font-size: 11.5px; color: var(--ink-faint); }
-    .baseline-line em { color: var(--navy); font-style: normal; }
+    .nav-icon { font-size: 20px; line-height: 1; }
+    .nav-label { font-size: 10px; font-weight: 700; }
 
-    /* CHART */
-    .chart-block {
-      margin-top: 30px;
+    .sidebar-foot {
+      margin-top: auto;
+      width: 54px;
+      height: 54px;
+      display: grid;
+      place-items: center;
+      border-radius: 17px;
+      font-weight: 800;
+      color: var(--violet);
+      background: #eee9ff;
     }
 
-    .chart-container {
+    .main {
+      margin-left: var(--sidebar);
+      padding: 22px 26px 42px;
+    }
+
+    .topbar {
+      max-width: 1540px;
+      margin: 0 auto 20px;
+      display: grid;
+      grid-template-columns: minmax(210px, 0.7fr) minmax(300px, 1.4fr) auto;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .wordmark {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font: 800 23px/1 var(--font-display);
+      letter-spacing: -0.7px;
+    }
+
+    .wordmark-symbol { color: var(--violet); font-size: 27px; }
+
+    .search-wrap { position: relative; }
+    .search-wrap::before {
+      content: "⌕";
+      position: absolute;
+      left: 18px;
+      top: 50%;
+      transform: translateY(-52%);
+      color: var(--muted);
+      font-size: 22px;
+    }
+
+    .global-search {
+      width: 100%;
+      height: 50px;
+      padding: 0 50px;
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      outline: none;
+      box-shadow: var(--shadow-soft);
+      transition: 180ms ease;
+    }
+
+    .global-search:focus {
+      border-color: rgba(113, 59, 255, 0.55);
+      box-shadow: 0 0 0 4px rgba(113, 59, 255, 0.10), var(--shadow-soft);
+    }
+
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+
+    .icon-button, .ghost-button, .primary-button {
+      min-height: 46px;
+      border-radius: 14px;
+      cursor: pointer;
+      transition: transform 160ms ease, box-shadow 160ms ease, background 160ms ease;
+    }
+
+    .icon-button {
+      width: 46px;
+      color: var(--muted);
+      background: var(--surface-solid);
+      border: 1px solid var(--line);
+      font-size: 18px;
+    }
+
+    .ghost-button {
+      padding: 0 16px;
+      color: var(--violet);
+      background: #f1edff;
+      font-weight: 700;
+    }
+
+    .primary-button {
+      padding: 0 20px;
+      color: white;
+      background: linear-gradient(135deg, var(--violet), var(--blue));
+      font-weight: 700;
+      box-shadow: 0 10px 24px rgba(83, 32, 223, 0.24);
+    }
+
+    .icon-button:hover, .ghost-button:hover, .primary-button:hover { transform: translateY(-2px); }
+    .primary-button:disabled { opacity: 0.58; cursor: wait; transform: none; }
+
+    .dashboard {
+      max-width: 1540px;
+      margin: 0 auto;
+      display: grid;
+      gap: 16px;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid rgba(228, 224, 242, 0.95);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-soft);
+      backdrop-filter: blur(14px);
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 340px;
+      gap: 16px;
+    }
+
+    .entity-hero {
       position: relative;
-      height: 520px;
-      background: var(--paper-raised);
-      border: 2px solid var(--rule);
-      padding: 16px;
+      min-height: 188px;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: minmax(260px, 0.9fr) 1.1fr;
+      background: linear-gradient(115deg, #612cff 0%, #315eff 42%, #13b8eb 100%);
+      color: white;
+      box-shadow: 0 18px 44px rgba(68, 51, 196, 0.23);
     }
 
-    .chart-footnote {
-      font-family: var(--mono);
+    .entity-hero::before,
+    .entity-hero::after {
+      content: "";
+      position: absolute;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+    }
+
+    .entity-hero::before { width: 280px; height: 280px; right: 11%; top: -136px; }
+    .entity-hero::after { width: 180px; height: 180px; right: 18%; bottom: -115px; }
+
+    .hero-copy {
+      z-index: 2;
+      align-self: center;
+      padding: 31px 34px;
+    }
+
+    .eyebrow {
+      margin: 0 0 8px;
+      color: rgba(255, 255, 255, 0.76);
       font-size: 11px;
-      color: var(--ink-faint);
-      margin-top: 10px;
-      line-height: 1.9;
+      font-weight: 800;
+      letter-spacing: 1.3px;
+      text-transform: uppercase;
     }
 
-    .chart-footnote .swatch {
-      display: inline-block;
-      width: 8px;
-      height: 8px;
-      margin-right: 5px;
-      vertical-align: middle;
+    .entity-title {
+      margin: 0;
+      font: 800 clamp(30px, 3vw, 45px)/1.05 var(--font-display);
+      letter-spacing: -1.6px;
     }
 
+    .entity-subtitle { margin: 11px 0 17px; color: rgba(255, 255, 255, 0.80); }
 
-    /* STATUS BANNER */
-    #banner {
-      font-family: var(--mono);
+    .hero-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+
+    .status-chip, .date-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 10px;
+      border-radius: 999px;
       font-size: 12px;
-      line-height: 1.5;
-      padding: 10px 12px;
-      margin: 0 0 18px;
-      border-radius: 3px;
-      border-left: 4px solid var(--brick);
-      background: var(--paper-raised);
-      color: var(--ink-muted);
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.18);
     }
 
-    #banner.warn { border-left-color: #c9a227; }
-    #banner[hidden] { display: none !important; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #54f0ad; box-shadow: 0 0 0 4px rgba(84, 240, 173, 0.17); }
 
-    @media (max-width: 760px) {
-      .excerpts { grid-template-columns: 1fr; }
-      .excerpts-divider { writing-mode: horizontal-tb; margin: -4px 0; }
-      .chart-container { height: 360px; }
-      .masthead { flex-direction: column; align-items: flex-start; }
-      .masthead .meta { text-align: left; }
+    .hero-art {
+      position: relative;
+      min-height: 188px;
+      display: grid;
+      place-items: center;
+    }
+
+    .orbit {
+      position: relative;
+      width: 145px;
+      height: 145px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      box-shadow: inset 0 0 45px rgba(255, 255, 255, 0.08), 0 0 45px rgba(255, 255, 255, 0.08);
+    }
+
+    .orbit::before,
+    .orbit::after {
+      content: "";
+      position: absolute;
+      inset: 18px;
+      border-radius: 50%;
+      border: 1px dashed rgba(255, 255, 255, 0.40);
+      transform: rotate(28deg);
+    }
+
+    .orbit::after { inset: 47px; border-style: solid; background: rgba(255, 255, 255, 0.12); }
+
+    .compass {
+      position: absolute;
+      inset: 50% auto auto 50%;
+      z-index: 2;
+      width: 54px;
+      height: 54px;
+      transform: translate(-50%, -50%) rotate(45deg);
+      background: linear-gradient(145deg, #ffffff, #72f2ff 45%, #ff8ad1);
+      clip-path: polygon(50% 0, 65% 35%, 100% 50%, 65% 65%, 50% 100%, 35% 65%, 0 50%, 35% 35%);
+      filter: drop-shadow(0 0 16px rgba(255,255,255,.6));
+    }
+
+    .orbit-dot { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: #ffe06d; box-shadow: 0 0 12px rgba(255,224,109,.8); }
+    .orbit-dot.one { top: 18px; right: 20px; }
+    .orbit-dot.two { bottom: 28px; left: 7px; background: #ff73bd; }
+
+    .gauge-panel {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 18px 24px;
+    }
+
+    .panel-kicker {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--ink);
+      font: 800 14px/1 var(--font-display);
+    }
+
+    .info-dot {
+      display: inline-grid;
+      place-items: center;
+      width: 17px;
+      height: 17px;
+      margin-left: 4px;
+      border: 1px solid var(--line-strong);
+      border-radius: 50%;
+      color: var(--faint);
+      font-size: 10px;
+    }
+
+    .gauge { position: relative; width: 205px; height: 205px; margin-top: 2px; }
+    .gauge svg { width: 205px; height: 205px; transform: rotate(-135deg); }
+    .gauge-track, .gauge-value { fill: none; stroke-width: 15; stroke-linecap: round; }
+    .gauge-track { stroke: #ece9f7; }
+    .gauge-value { stroke: url(#gaugeGradient); stroke-dasharray: 339.3; stroke-dashoffset: 339.3; transition: stroke-dashoffset 800ms ease; }
+
+    .gauge-copy {
+      position: absolute;
+      inset: 53px 0 auto;
+      text-align: center;
+    }
+
+    .gauge-number { display: block; font: 800 53px/1 var(--font-display); letter-spacing: -3px; color: var(--violet-deep); }
+    .gauge-label { display: block; margin-top: 5px; font-size: 13px; font-weight: 700; color: var(--violet); }
+    .gauge-note { display: none; }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .metric-card {
+      position: relative;
+      min-height: 142px;
+      overflow: hidden;
+      padding: 21px 23px;
+    }
+
+    .metric-card::after {
+      content: "";
+      position: absolute;
+      width: 100px;
+      height: 100px;
+      right: -23px;
+      bottom: -35px;
+      border-radius: 50%;
+      opacity: 0.13;
+      background: currentColor;
+    }
+
+    .metric-card.violet { color: var(--violet); }
+    .metric-card.blue { color: var(--blue); }
+    .metric-card.cyan { color: var(--cyan); }
+
+    .metric-head { display: flex; justify-content: space-between; align-items: center; color: var(--ink); font-weight: 700; font-size: 13px; }
+    .metric-icon { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; background: currentColor; color: white; box-shadow: 0 8px 18px rgba(80,60,180,.16); }
+    .metric-value { margin-top: 10px; font: 800 36px/1 var(--font-display); letter-spacing: -1.7px; }
+    .metric-caption { margin-top: 7px; color: var(--muted); font-size: 12px; }
+    .metric-caption strong { color: var(--green); }
+
+    .analytics-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.65fr) minmax(270px, 0.55fr);
+      gap: 16px;
+    }
+
+    .chart-panel { min-width: 0; padding: 21px 22px 17px; }
+    .panel-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 16px; }
+    .panel-title { margin: 0; font: 800 17px/1.25 var(--font-display); letter-spacing: -0.35px; }
+    .panel-subtitle { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
+
+    .chart-actions { display: flex; gap: 8px; }
+    .range-select {
+      height: 36px;
+      padding: 0 11px;
+      color: var(--ink);
+      background: #f8f7fd;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      outline: none;
+      font-weight: 600;
+      font-size: 12px;
+    }
+
+    .chart-wrap { position: relative; height: 320px; }
+    .chart-empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--muted); padding: 24px; }
+
+    .timeline-control {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 12px;
+      margin-top: 9px;
+    }
+
+    .timeline-control input { width: 100%; accent-color: var(--violet); }
+    .timeline-date { min-width: 112px; padding: 7px 9px; text-align: center; border-radius: 9px; background: #f4f1ff; color: var(--violet); font-size: 11px; font-weight: 700; }
+
+    .themes-panel { padding: 21px 20px; }
+    .theme-list { display: grid; gap: 12px; margin-top: 18px; }
+    .theme-item { display: grid; grid-template-columns: 43px 1fr auto; align-items: center; gap: 11px; padding: 11px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255,255,255,.72); }
+    .theme-icon { width: 43px; height: 43px; display: grid; place-items: center; color: white; border-radius: 13px; font-size: 18px; font-weight: 800; }
+    .theme-icon.pink { background: linear-gradient(135deg, #ff4f9c, #d92b79); }
+    .theme-icon.lime { background: linear-gradient(135deg, #9adf2f, #55b510); }
+    .theme-icon.orange { background: linear-gradient(135deg, #ff9a2b, #f05c18); }
+    .theme-name { display: block; font-size: 13px; font-weight: 700; }
+    .theme-state { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
+    .theme-percent { color: var(--green); font-weight: 800; font-size: 12px; }
+
+    .comparison-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .narrative-card { position: relative; overflow: hidden; min-height: 238px; padding: 22px 24px 19px; }
+    .narrative-card.earlier { border-left: 4px solid var(--violet); }
+    .narrative-card.current { border-left: 4px solid var(--blue); }
+    .narrative-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .narrative-label { display: flex; align-items: center; gap: 9px; font: 800 15px/1 var(--font-display); }
+    .narrative-badge { padding: 6px 9px; color: var(--violet); background: #f1edff; border-radius: 999px; font-size: 10px; font-weight: 700; }
+    .current .narrative-badge { color: var(--blue); background: #edf5ff; }
+    .quote { position: relative; margin: 24px 0 17px; padding-left: 26px; color: #403b61; font-size: 14px; line-height: 1.65; }
+    .quote::before { content: "“"; position: absolute; left: 0; top: -11px; color: currentColor; opacity: .34; font: 800 38px/1 Georgia, serif; }
+    .tag-list { display: flex; flex-wrap: wrap; gap: 7px; }
+    .tag { padding: 6px 9px; border-radius: 999px; color: var(--violet); background: #f3efff; font-size: 10px; font-weight: 700; }
+    .current .tag { color: var(--blue); background: #edf6ff; }
+    .source-link { display: inline-flex; gap: 6px; margin-top: 16px; color: var(--violet); text-decoration: none; font-size: 11px; font-weight: 800; }
+
+    .coverage-panel { padding: 21px 22px; }
+    .coverage-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+    .article-card { min-width: 0; padding: 15px; border: 1px solid var(--line); border-radius: 14px; background: #fff; text-decoration: none; transition: 180ms ease; }
+    .article-card:hover { transform: translateY(-3px); border-color: #cfc7f5; box-shadow: var(--shadow-soft); }
+    .article-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 10px; }
+    .publisher { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 800; }
+    .publisher-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 6px; color: white; background: linear-gradient(135deg, var(--violet), var(--pink)); border-radius: 7px; font-size: 9px; }
+    .article-title { min-height: 55px; margin: 12px 0 13px; overflow: hidden; color: var(--ink); font-weight: 700; font-size: 12px; line-height: 1.5; }
+    .impact-chip { display: inline-flex; padding: 5px 8px; border-radius: 999px; font-size: 10px; font-weight: 800; }
+    .impact-chip.low { color: #398c12; background: #edf9e7; }
+    .impact-chip.medium { color: #c45a0b; background: #fff2e5; }
+    .impact-chip.high { color: #d22f69; background: #ffedf4; }
+
+    .empty-state {
+      grid-column: 1 / -1;
+      min-height: 430px;
+      display: grid;
+      place-items: center;
+      padding: 40px;
+      text-align: center;
+    }
+
+    .empty-orb { width: 96px; height: 96px; display: grid; place-items: center; margin: 0 auto 18px; border-radius: 30px; color: white; background: linear-gradient(145deg, var(--violet), var(--blue), var(--cyan)); box-shadow: 0 22px 45px rgba(86,52,220,.25); font-size: 42px; }
+    .empty-state h2 { margin: 0; font: 800 27px/1.2 var(--font-display); }
+    .empty-state p { max-width: 470px; margin: 10px auto 21px; color: var(--muted); line-height: 1.6; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      background: rgba(26, 18, 69, 0.40);
+      backdrop-filter: blur(9px);
+    }
+
+    .modal {
+      width: min(540px, 100%);
+      max-height: calc(100vh - 40px);
+      max-height: calc(100dvh - 40px);
+      overflow-x: hidden;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+      padding: 25px;
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      box-shadow: 0 30px 90px rgba(36, 23, 91, 0.28);
+    }
+
+    .modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; }
+    .modal h2 { margin: 0; font: 800 22px/1.2 var(--font-display); }
+    .modal p { margin: 7px 0 0; color: var(--muted); font-size: 13px; }
+    .close-button { width: 36px; height: 36px; cursor: pointer; color: var(--muted); background: #f5f3fb; border-radius: 10px; }
+    .form-grid { display: grid; gap: 16px; margin-top: 24px; }
+    .field { display: grid; gap: 7px; }
+    .field label { font-size: 12px; font-weight: 800; }
+    .field input {
+      width: 100%;
+      height: 48px;
+      padding: 0 14px;
+      color: var(--ink);
+      background: #faf9fe;
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      outline: none;
+    }
+    .field input:focus { border-color: var(--violet); box-shadow: 0 0 0 4px rgba(113,59,255,.09); }
+    .field-help { color: var(--faint); font-size: 11px; }
+    .modal-actions {
+      position: sticky;
+      bottom: -25px;
+      z-index: 2;
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin: 8px -25px -25px;
+      padding: 16px 25px 22px;
+      background: rgba(255, 255, 255, 0.96);
+      border-top: 1px solid var(--line);
+      backdrop-filter: blur(8px);
+    }
+    .modal-actions button { height: 44px; }
+    .form-status { min-height: 18px; margin-top: 13px; color: var(--muted); font-size: 12px; }
+
+    .toast-stack { position: fixed; z-index: 120; top: 18px; right: 20px; display: grid; gap: 10px; }
+    .toast { max-width: 390px; padding: 13px 16px; border-radius: 13px; color: white; background: #262044; box-shadow: 0 14px 36px rgba(30,20,74,.24); font-size: 12px; line-height: 1.5; animation: toast-in 220ms ease; }
+    .toast.success { background: #087c59; }
+    .toast.error { background: #b72e50; }
+    @keyframes toast-in { from { opacity: 0; transform: translateY(-8px); } }
+
+    .skeleton { position: relative; overflow: hidden; background: #eeecf6 !important; color: transparent !important; border-color: transparent !important; }
+    .skeleton::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgba(255,255,255,.72), transparent); animation: shimmer 1.35s infinite; }
+    @keyframes shimmer { to { transform: translateX(100%); } }
+
+    @media (max-width: 1180px) {
+      .hero-grid, .analytics-grid { grid-template-columns: 1fr; }
+      .gauge-panel { min-height: 260px; }
+      .coverage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 800px) {
+      :root { --sidebar: 0px; }
+      .sidebar { position: sticky; top: 0; width: 100%; height: 72px; flex-direction: row; justify-content: space-between; padding: 9px 14px; border-right: 0; border-bottom: 1px solid var(--line); }
+      .brand-mark { width: 44px; height: 44px; border-radius: 14px; }
+      .side-nav { width: auto; display: flex; gap: 4px; margin: 0; }
+      .nav-item { min-width: 50px; min-height: 48px; padding: 5px; }
+      .nav-item.active::before { display: none; }
+      .nav-label { display: none; }
+      .sidebar-foot { display: none; }
+      .main { margin-left: 0; padding: 16px 14px 32px; }
+      .topbar { grid-template-columns: 1fr auto; }
+      .wordmark { display: none; }
+      .search-wrap { grid-column: 1 / -1; grid-row: 2; }
+      .top-actions { justify-content: flex-end; }
+      .entity-hero { grid-template-columns: 1fr; }
+      .hero-art { display: none; }
+      .metrics-grid, .comparison-grid, .coverage-grid { grid-template-columns: 1fr; }
+      .chart-wrap { height: 285px; }
+    }
+
+    @media (max-width: 500px) {
+      .nav-item:nth-child(n+5) { display: none; }
+      .top-actions .icon-button { display: none; }
+      .primary-button { padding: 0 14px; }
+      .hero-copy { padding: 28px 23px; }
+      .chart-panel, .themes-panel, .coverage-panel { padding: 18px 15px; }
+      .panel-header { flex-direction: column; }
+      .chart-actions { width: 100%; }
+      .range-select { flex: 1; }
+      .timeline-control { grid-template-columns: 1fr auto; }
+      .timeline-control > span:first-child { display: none; }
     }
   </style>
 </head>
 <body>
-  <div class="sheet">
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="brand-mark" title="DriftWatch">D›</div>
+      <nav class="side-nav">
+        <a class="nav-item active" href="#overview"><span class="nav-icon">▦</span><span class="nav-label">Dashboard</span></a>
+        <a class="nav-item" href="#subjects"><span class="nav-icon">◇</span><span class="nav-label">Subjects</span></a>
+        <a class="nav-item" href="#timeline"><span class="nav-icon">⌁</span><span class="nav-label">Narratives</span></a>
+        <a class="nav-item" href="#themes"><span class="nav-icon">✦</span><span class="nav-label">Themes</span></a>
+        <a class="nav-item" href="#coverage"><span class="nav-icon">▤</span><span class="nav-label">Sources</span></a>
+        <a class="nav-item" id="exportLink" href="#"><span class="nav-icon">⇩</span><span class="nav-label">Export</span></a>
+      </nav>
+      <div class="sidebar-foot">DW</div>
+    </aside>
 
-    <div class="masthead">
-      <h1>Driftwatch — field log</h1>
-      <div class="meta" id="logMeta">entry · semantic drift record</div>
-    </div>
-    <div class="rule-thin"></div>
+    <main class="main">
+      <header class="topbar">
+        <div class="wordmark"><span class="wordmark-symbol">»</span> DriftWatch</div>
+        <div class="search-wrap">
+          <input id="globalSearch" class="global-search" type="search" placeholder="Search coverage, narratives, or keywords..." autocomplete="off">
+        </div>
+        <div class="top-actions">
+          <button id="refreshButton" class="icon-button" type="button" title="Refresh data">↻</button>
+          <button id="addSubjectButton" class="primary-button" type="button">＋ Add subject</button>
+        </div>
+      </header>
 
-    <div id="banner" hidden></div>
-
-    <div class="tracking-row">
-      <span class="field-label">subject</span>
-      <select id="entitySelect"></select>
-      <button class="toggle-link" onclick="toggleAddPanel()">log a new subject</button>
-    </div>
-
-    <div id="addEntityPanel">
-      <input id="newEntityName" type="text" maxlength="100" autocomplete="off" placeholder="name, e.g. Nvidia">
-      <input id="newEntityTerms" type="text" maxlength="2000" autocomplete="off" placeholder="search terms, comma separated">
-      <button class="btn-log" id="addEntityBtn" onclick="addNewEntity()">add &amp; fetch</button>
-      <p id="addStatus"></p>
-    </div>
-
-    <p id="subtitle" style="font-size: 13px; color: var(--ink-faint); font-family: var(--mono);">tracking semantic drift over time</p>
-
-    <div class="log-fields">
-      <div class="log-field" id="drift-card">
-        <span class="k">current reading</span>
-        <span class="leader"></span>
-        <span class="v">--</span>
-        <span class="sub" id="drift-status">loading…</span>
-      </div>
-      <div class="log-field">
-        <span class="k">articles logged</span>
-        <span class="leader"></span>
-        <span class="v" id="article-count">--</span>
-      </div>
-      <div class="log-field">
-        <span class="k">status</span>
-        <span class="leader"></span>
-        <span class="v" id="status-text">loading…</span>
-        <span class="sub" id="status-emoji"></span>
-      </div>
-    </div>
-
-    <div class="finding">
-      <span class="tag">observation</span>
-      <p id="key-finding-text">Analyzing messaging patterns…</p>
-    </div>
-
-    <p class="excerpts-heading">oldest vs. most recent entry</p>
-    <div class="excerpts">
-      <div class="excerpt old">
-        <div class="excerpt-date" id="old-date">loading…</div>
-        <div class="excerpt-text" id="old-quote">Fetching oldest statement…</div>
-        <button class="excerpt-link" onclick="openArticle('old')">view source</button>
+      <div id="emptyState" class="dashboard" hidden>
+        <section class="panel empty-state">
+          <div>
+            <div class="empty-orb">✦</div>
+            <h2>Turn headlines into a signal</h2>
+            <p>Track how the language around a company, person, or topic changes over time—and see the shift, not just the headlines.</p>
+            <button class="primary-button" type="button" onclick="openSubjectModal()">＋ Track your first subject</button>
+          </div>
+        </section>
       </div>
 
-      <div class="excerpts-divider">vs</div>
+      <div id="dashboard" class="dashboard" hidden>
+        <section id="overview" class="hero-grid">
+          <article class="panel entity-hero">
+            <div class="hero-copy">
+              <p class="eyebrow">Narrative intelligence</p>
+              <h1 id="entityName" class="entity-title">Loading…</h1>
+              <p id="entitySubtitle" class="entity-subtitle">Tracking: <strong id="entityTopic"></strong></p>
+              <div class="hero-meta">
+                <span class="status-chip"><span class="status-dot"></span> Active</span>
+                <span id="scopeChip" class="date-chip">Public coverage</span>
+                <span id="trackingSince" class="date-chip">Waiting for coverage</span>
+              </div>
+            </div>
+            <div class="hero-art" aria-hidden="true">
+              <div class="orbit"><span class="compass"></span><span class="orbit-dot one"></span><span class="orbit-dot two"></span></div>
+            </div>
+          </article>
 
-      <div class="excerpt new">
-        <div class="excerpt-date attention" id="new-date">loading…</div>
-        <div class="excerpt-text" id="new-quote">Fetching newest statement…</div>
-        <button class="excerpt-link" onclick="openArticle('new')">view source</button>
+          <aside class="panel gauge-panel">
+            <div class="panel-kicker"><span>Topic drift <span class="info-dot" title="Distance from the topic you explicitly chose">i</span></span></div>
+            <div class="gauge">
+              <svg viewBox="0 0 140 140" aria-hidden="true">
+                <defs><linearGradient id="gaugeGradient"><stop offset="0%" stop-color="#713bff"/><stop offset="55%" stop-color="#ef3f8f"/><stop offset="82%" stop-color="#ff9c26"/><stop offset="100%" stop-color="#79c91b"/></linearGradient></defs>
+                <circle class="gauge-track" cx="70" cy="70" r="54"/>
+                <circle id="gaugeArc" class="gauge-value" cx="70" cy="70" r="54"/>
+              </svg>
+              <div class="gauge-copy"><span id="gaugeNumber" class="gauge-number">0</span><span id="gaugeLabel" class="gauge-label">No data</span></div>
+            </div>
+            <p id="gaugeNote" class="gauge-note">Add coverage to establish a baseline.</p>
+          </aside>
+        </section>
+
+        <section class="metrics-grid" aria-label="Summary metrics">
+          <article class="panel metric-card violet">
+            <div class="metric-head"><span>Topic drift</span><span class="metric-icon">⌁</span></div>
+            <div id="metricDrift" class="metric-value">0</div>
+            <div id="metricDriftCaption" class="metric-caption">Latest reading</div>
+          </article>
+          <article class="panel metric-card blue">
+            <div class="metric-head"><span>Narrative shift</span><span class="metric-icon">↗</span></div>
+            <div id="metricVelocity" class="metric-value">0</div>
+            <div id="metricVelocityCaption" class="metric-caption">Versus earliest relevant coverage</div>
+          </article>
+          <article class="panel metric-card cyan">
+            <div class="metric-head"><span>Relevant coverage</span><span class="metric-icon">▤</span></div>
+            <div id="metricCoverage" class="metric-value">0</div>
+            <div id="metricCoverageCaption" class="metric-caption">Sources analyzed</div>
+          </article>
+        </section>
+
+        <section class="analytics-grid">
+          <article id="timeline" class="panel chart-panel">
+            <div class="panel-header">
+              <div><h2 class="panel-title">Topic &amp; narrative timeline <span class="info-dot" title="Topic drift measures distance from your topic; narrative shift compares with the earliest relevant coverage">i</span></h2><p class="panel-subtitle">Only articles that mention the subject and pass the topic relevance gate appear here.</p></div>
+              <div class="chart-actions">
+                <select id="entitySelect" class="range-select" aria-label="Choose subject"></select>
+                <select id="rangeSelect" class="range-select" aria-label="Choose time range"><option value="180">180 days</option><option value="365">1 year</option><option value="730">2 years</option><option value="all" selected>All time</option></select>
+              </div>
+            </div>
+            <div class="chart-wrap"><canvas id="driftChart"></canvas><div id="chartEmpty" class="chart-empty" hidden>No scored coverage is available yet.</div></div>
+            <div class="timeline-control"><span>◀</span><input id="timelineSlider" type="range" min="0" max="0" value="0" aria-label="Inspect a point on the timeline"><span id="timelineDate" class="timeline-date">No data</span></div>
+          </article>
+
+          <aside id="themes" class="panel themes-panel">
+            <div class="panel-kicker"><span>Emerging themes <span class="info-dot" title="Frequently repeated meaningful terms in the current coverage">i</span></span></div>
+            <div id="themeList" class="theme-list"></div>
+          </aside>
+        </section>
+
+        <section id="subjects" class="comparison-grid">
+          <article class="panel narrative-card earlier">
+            <div class="narrative-head"><span class="narrative-label">▣ Earlier narrative</span><span id="earlierDate" class="narrative-badge">—</span></div>
+            <p id="earlierText" class="quote">Waiting for earlier coverage.</p>
+            <div id="earlierTags" class="tag-list"></div>
+            <a id="earlierLink" class="source-link" href="#" target="_blank" rel="noopener noreferrer">View original source →</a>
+          </article>
+          <article class="panel narrative-card current">
+            <div class="narrative-head"><span class="narrative-label">✦ Current narrative</span><span id="currentDate" class="narrative-badge">—</span></div>
+            <p id="currentText" class="quote">Waiting for current coverage.</p>
+            <div id="currentTags" class="tag-list"></div>
+            <a id="currentLink" class="source-link" href="#" target="_blank" rel="noopener noreferrer">View original source →</a>
+          </article>
+        </section>
+
+        <section id="coverage" class="panel coverage-panel">
+          <div class="panel-header"><div><h2 class="panel-title">Recent coverage</h2><p id="coverageSubtitle" class="panel-subtitle">The latest statements contributing to the drift signal.</p></div><a id="viewAllLink" class="source-link" href="#timeline">View timeline →</a></div>
+          <div id="coverageGrid" class="coverage-grid"></div>
+        </section>
       </div>
-    </div>
-
-    <p class="baseline-line"><span class="k">baseline —</span> <em id="baseline">Loading baseline…</em></p>
-
-    <div class="chart-block">
-      <div class="chart-container">
-        <canvas id="driftChart"></canvas>
-      </div>
-      <p class="chart-footnote">
-        <span class="swatch" style="background:rgba(95,122,82,0.5);"></span>normal range &nbsp;
-        <span class="swatch" style="background:#a34a3a;"></span>most recent 8 entries &nbsp;
-        — red above the moss band means recent coverage reads differently than usual — click a point to open its source
-      </p>
-    </div>
-
+    </main>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <div id="subjectModal" class="modal-backdrop" hidden>
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head"><div><h2 id="modalTitle">Track a subject and topic</h2><p>Define exactly what the drift must remain relevant to.</p></div><button class="close-button" type="button" onclick="closeSubjectModal()" aria-label="Close">✕</button></div>
+      <form id="subjectForm" autocomplete="off">
+        <div class="form-grid">
+          <div class="field"><label for="subjectName">Subject</label><input id="subjectName" name="tracked_subject" maxlength="100" required autocomplete="off" placeholder="Company, person, or product"><span class="field-help">The company, person, or product that must be mentioned.</span></div>
+          <div class="field"><label for="subjectTopic">Tracked topic</label><input id="subjectTopic" name="tracked_topic" maxlength="200" required autocomplete="off" placeholder="Topic to measure over time"><span class="field-help">Every accepted article must be semantically relevant to this topic.</span></div>
+          <div class="field"><label for="subjectAnchor">Topic anchor (optional)</label><input id="subjectAnchor" name="topic_anchor" maxlength="1000" autocomplete="off" placeholder="A specific early claim or position"><span class="field-help">A precise sentence gives the model a clearer reference point.</span></div>
+          <div class="field"><label for="subjectAliases">Aliases (optional)</label><input id="subjectAliases" name="subject_aliases" maxlength="500" autocomplete="off" placeholder="Ticker or alternate names"><span class="field-help">Comma-separated names that count as a subject mention.</span></div>
+          <div class="field"><label for="subjectTerms">Search angles (optional)</label><input id="subjectTerms" name="search_angles" maxlength="2000" autocomplete="off" placeholder="Earlier position, later change"><span class="field-help">At most two angles are combined into one historical search.</span></div>
+          <div class="field"><label for="historyStart">Historical start date</label><input id="historyStart" name="history_start" type="date" required autocomplete="off"><span class="field-help">Long ranges are sampled across up to 12 evenly spaced periods, not every article.</span></div>
+          <div class="field"><label for="historyEnd">Historical end date (optional)</label><input id="historyEnd" name="history_end" type="date"><span class="field-help">Leave empty to continue through today.</span></div>
+          <div class="field"><label for="sourceScope">Source scope</label><select id="sourceScope" class="range-select"><option value="coverage">Public coverage</option><option value="official">Official sources only</option></select><span class="field-help">Public coverage measures media narrative. Official mode measures company messaging.</span></div>
+          <div class="field"><label for="officialDomains">Official domains</label><input id="officialDomains" maxlength="500" placeholder="apple.com"><span class="field-help">Required for official mode; comma-separated, without https://.</span></div>
+        </div>
+        <div id="formStatus" class="form-status"></div>
+        <div class="modal-actions"><button class="ghost-button" type="button" onclick="closeSubjectModal()">Cancel</button><button id="submitSubject" class="primary-button" type="submit">Add &amp; analyze</button></div>
+      </form>
+    </section>
+  </div>
+
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
   <script>
-    // Chart.js comes from a CDN. If that CDN is blocked/offline, `Chart` is
-    // undefined - and this used to be the FIRST statement in the script, so
-    // the whole file threw here and not a single line of dashboard logic ever
-    // ran. The page just sat on "loading..." forever. Guard it: no chart is
-    // survivable, a dead page is not.
-    const CHART_AVAILABLE = typeof Chart !== 'undefined';
-    if (CHART_AVAILABLE) {
-      Chart.defaults.color = '#a3b59e';
-      Chart.defaults.font.family = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
-    }
-
-    // Served by uvicorn (or deployed), the page and the API share an origin,
-    // so relative paths just work. Opened straight off disk as file://, they
-    // do NOT - fetch('/entities') would resolve to file:///entities. Fall back
-    // to the local dev server so double-clicking dashboard.html still works.
     const API_BASE = location.protocol === 'file:' ? 'http://127.0.0.1:8000' : '';
+    const FETCH_TIMEOUT = 20000;
+    const INGEST_TIMEOUT = 600000;
+    const STOP_WORDS = new Set('about after again against also among around because been before being between both could does doing during each from further have having into itself just more most other over same should some such than that their theirs them themselves then there these they this those through under until very what when where which while who whom will with would your yours company public says said news report reports coverage article recent latest today year years month months week weeks new now its our out how why can may across according'.split(' '));
+    const state = { entities: [], entityId: null, entityName: '', entityTopic: '', sourceScope: 'coverage', rows: [], filteredRows: [], chart: null, query: '' };
 
-    // Every network call gets a hard deadline. Without this a hung backend
-    // (DB pool waiting on an unreachable Supabase host, model still loading)
-    // leaves fetch() pending forever and the page sits on "loading..." with
-    // no error anywhere - the "frontend doesn't respond" symptom.
-    const FETCH_TIMEOUT_MS = 20000;
-    const INGEST_TIMEOUT_MS = 240000;
-
-    let timelineData = [];
-    let oldestArticle = null;
-    let newestArticle = null;
-    let chartInstance = null;
-    let currentEntityName = '';
-    let activeEntityId = null;
+    const $ = id => document.getElementById(id);
 
     class ApiError extends Error {
-      constructor(message, status) { super(message); this.status = status; }
+      constructor(message, status = 0) { super(message); this.name = 'ApiError'; this.status = status; }
     }
 
-    function setBanner(msg, kind = 'error') {
-      const el = document.getElementById('banner');
-      if (!msg) { el.hidden = true; el.textContent = ''; return; }
-      el.hidden = false;
-      el.className = kind;
-      el.textContent = msg;
-    }
-
-    /**
-     * Single choke point for backend calls. Enforces: a timeout, an HTTP
-     * status check, and a JSON parse guard. Previously every call did a bare
-     * `await fetch(...)` then `.json()`, so a 500 (HTML body) or a dead
-     * server threw inside an unawaited async function and died silently.
-     */
-    async function api(path, opts = {}, timeoutMs = FETCH_TIMEOUT_MS) {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-      let res;
+    async function api(path, options = {}, timeout = FETCH_TIMEOUT) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeout);
       try {
-        res = await fetch(`${API_BASE}${path}`, { ...opts, signal: ctrl.signal });
-      } catch (e) {
-        throw new ApiError(
-          e.name === 'AbortError'
-            ? `${path} did not answer within ${Math.round(timeoutMs / 1000)}s`
-            : `cannot reach the API at ${path || '/'} - is uvicorn running on this origin?`,
-          0
-        );
+        const response = await fetch(`${API_BASE}${path}`, { ...options, signal: controller.signal });
+        const text = await response.text();
+        let data = null;
+        try { data = text ? JSON.parse(text) : null; } catch (_) { /* handled below */ }
+        if (!response.ok) {
+          const detail = data?.detail || data?.error || text.slice(0, 180) || response.statusText;
+          throw new ApiError(`${response.status}: ${typeof detail === 'string' ? detail : 'Request failed'}`, response.status);
+        }
+        if (data === null) throw new ApiError('The server returned an invalid response.', response.status);
+        return data;
+      } catch (error) {
+        if (error.name === 'AbortError') throw new ApiError('The request timed out. Check that the API and worker are running.');
+        if (error instanceof ApiError) throw error;
+        throw new ApiError('Cannot reach DriftWatch. Check Docker and the API container.');
       } finally {
         clearTimeout(timer);
       }
-
-      const body = await res.text();
-      let json = null;
-      try { json = body ? JSON.parse(body) : null; } catch (_) { /* non-JSON body */ }
-
-      if (!res.ok) {
-        const detail = (json && (json.detail || json.error)) || body.slice(0, 200) || res.statusText;
-        throw new ApiError(`${path} -> ${res.status} ${detail}`, res.status);
-      }
-      if (json === null) {
-        throw new ApiError(`${path} returned a non-JSON body`, res.status);
-      }
-      return json;
     }
 
-    /** Ask /health so the banner can name which dependency is actually down. */
-    async function diagnose() {
-      try {
-        const h = await api('/health', {}, 8000);
-        return ` (db: ${h.database}, redis: ${h.redis})`;
-      } catch (_) {
-        return '';
-      }
+    function toast(message, type = '') {
+      const item = document.createElement('div');
+      item.className = `toast ${type}`;
+      item.textContent = message;
+      $('toastStack').appendChild(item);
+      setTimeout(() => item.remove(), 5000);
     }
 
-    function toggleAddPanel() {
-      const panel = document.getElementById('addEntityPanel');
-      panel.style.display = panel.style.display === 'flex' ? 'none' : 'flex';
+    function escapeText(value) {
+      return String(value ?? '').replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
     }
 
-    function movingAverage(data, windowSize) {
-      return data.map((_, i) => {
-        const start = Math.max(0, i - windowSize + 1);
-        const window = data.slice(start, i + 1);
-        return window.reduce((a, b) => a + b, 0) / window.length;
-      });
+    function validDate(row) {
+      const raw = row?.published_at || row?.ingested_at;
+      if (!raw) return null;
+      const date = new Date(raw);
+      return Number.isNaN(date.getTime()) ? null : date;
     }
 
-    function mean(arr) {
-      if (!arr.length) return 0;
-      return arr.reduce((a, b) => a + b, 0) / arr.length;
+    function shortDate(row, includeYear = true) {
+      const date = validDate(row);
+      if (!date) return 'Undated';
+      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(includeYear ? { year: 'numeric' } : {}) });
     }
 
-    function stdDev(arr, avg) {
-      if (!arr.length) return 0;
-      const variance = arr.reduce((sum, x) => sum + (x - avg) ** 2, 0) / arr.length;
-      return Math.sqrt(variance);
+    function relativeDate(row) {
+      const date = validDate(row);
+      if (!date) return 'Undated';
+      const days = Math.max(0, Math.floor((Date.now() - date.getTime()) / 86400000));
+      if (days === 0) return 'Today';
+      if (days === 1) return '1 day ago';
+      if (days < 30) return `${days} days ago`;
+      return shortDate(row);
     }
 
-    /** A row's best-available timestamp. published_at is frequently NULL
-     *  (SerpApi hands back relative dates the worker can't parse), so fall
-     *  back to ingested_at instead of dropping the row on the floor. */
-    function rowTime(r) {
-      return r.published_at || r.ingested_at || null;
-    }
-
-    function validScore(value) {
+    function clampScore(value) {
       const score = Number(value);
-      return Number.isFinite(score) && score >= 0 && score <= 2 ? score : null;
+      return Number.isFinite(score) ? Math.max(0, Math.min(2, score)) : 0;
     }
 
-    function formatDate(dateStr) {
-      if (!dateStr) return 'undated';
-      const d = new Date(dateStr);
-      if (isNaN(d)) return 'undated';
-      return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+    function scoreIndex(value) { return Math.round(Math.min(1, clampScore(value)) * 100); }
+
+    function statusFor(index) {
+      if (index < 25) return { label: 'Low drift', className: 'low' };
+      if (index < 55) return { label: 'Moderate drift', className: 'medium' };
+      return { label: 'High drift', className: 'high' };
     }
 
-    function updateLogMeta() {
-      const now = new Date();
-      document.getElementById('logMeta').textContent = `entry - ${now.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}`;
+    function mean(values) {
+      return values.length ? values.reduce((total, value) => total + value, 0) / values.length : 0;
     }
 
-    /** Renders a real, finished empty state. The old code left every field
-     *  reading "loading..." forever whenever there was nothing to show. */
-    function renderEmpty(message) {
-      timelineData = [];
-      oldestArticle = null;
-      newestArticle = null;
-      document.getElementById('drift-card').innerHTML =
-        '<span class="k">current reading</span><span class="leader"></span><span class="v">--</span><span class="sub">no data</span>';
-      document.getElementById('article-count').textContent = '0';
-      document.getElementById('status-text').textContent = '--';
-      document.getElementById('status-emoji').textContent = '';
-      document.getElementById('key-finding-text').textContent = message;
-      document.getElementById('old-date').textContent = '--';
-      document.getElementById('old-quote').textContent = 'nothing logged yet';
-      document.getElementById('new-date').textContent = '--';
-      document.getElementById('new-quote').textContent = 'nothing logged yet';
-      document.getElementById('baseline').textContent = 'no baseline yet';
-      if (chartInstance) { chartInstance.destroy(); chartInstance = null; }
+    function truncate(text, length = 190) {
+      const clean = String(text || '').replace(/\s+/g, ' ').trim();
+      return clean.length > length ? `${clean.slice(0, length).trim()}…` : clean || 'No statement text is available.';
     }
 
-    function generateKeyFinding() {
-      if (!oldestArticle || !newestArticle) return;
-      const oldDate = formatDate(rowTime(oldestArticle));
-      const newDate = formatDate(rowTime(newestArticle));
-      const findingText = `${currentEntityName}'s messaging shifted between ${oldDate} and ${newDate}. Compare the oldest and newest statements below to see how the framing changed.`;
-      document.getElementById('key-finding-text').textContent = findingText;
-    }
-
-    function updateStatCards() {
-      const scores = timelineData.map(r => validScore(r.drift_score));
-      const currentScore = scores[scores.length - 1] ?? 0;
-
-      let statusText = 'stable';
-      if (currentScore > 0.6) {
-        statusText = 'high drift';
-      } else if (currentScore > 0.35) {
-        statusText = 'moderate drift';
-      }
-
-      const avg = mean(scores);
-      const isAbove = currentScore > avg;
-
-      document.getElementById('drift-card').innerHTML = `
-        <span class="k">current reading</span>
-        <span class="leader"></span>
-        <span class="v ${isAbove ? 'attention' : ''}">${currentScore.toFixed(2)}</span>
-        <span class="sub" id="drift-status">${isAbove ? 'above normal' : 'within normal'}</span>
-      `;
-
-      document.getElementById('article-count').textContent = timelineData.length;
-      document.getElementById('status-text').textContent = statusText;
-      document.getElementById('status-emoji').textContent = '';
-    }
-
-    function updateClaimComparison() {
-      if (!oldestArticle || !newestArticle) return;
-      const clip = t => (t || '').slice(0, 150) + ((t || '').length > 150 ? '...' : '');
-      document.getElementById('old-date').textContent = formatDate(rowTime(oldestArticle));
-      document.getElementById('old-quote').textContent = clip(oldestArticle.text) || '(no text)';
-      document.getElementById('new-date').textContent = formatDate(rowTime(newestArticle));
-      document.getElementById('new-quote').textContent = clip(newestArticle.text) || '(no text)';
-    }
-
-    function openArticle(which) {
-      const article = which === 'old' ? oldestArticle : newestArticle;
-      if (article && article.url) {
-        window.open(article.url, '_blank', 'noopener,noreferrer');
-      } else {
-        setBanner('No source URL stored for that entry.', 'warn');
-      }
-    }
-
-    async function loadEntities() {
-      const json = await api('/entities');
-      const entities = Array.isArray(json.entities) ? json.entities : [];
-      const select = document.getElementById('entitySelect');
-      select.innerHTML = '';
-      entities.forEach(e => {
-        const opt = document.createElement('option');
-        opt.value = e.id;
-        opt.textContent = e.name;
-        select.appendChild(opt);
-      });
-
-      select.onchange = () => loadDashboard(select.value); // onchange REPLACES, never stacks duplicate handlers
-
-      if (entities.length > 0) {
-        await loadDashboard(select.value);
-      } else {
-        document.getElementById('subtitle').textContent = 'tracking semantic drift over time';
-        renderEmpty('No subject logged yet. Use "log a new subject" above to fetch articles.');
-      }
-      return entities;
-    }
-
-    async function loadBaseline(entityId) {
+    function domainName(url) {
       try {
-        const json = await api(`/baseline/${entityId}`);
-        if (String(entityId) !== activeEntityId) return; // a newer selection took over, discard this stale response
-        document.getElementById('baseline').textContent = json.baseline_text || 'No baseline computed yet.';
-      } catch (e) {
-        if (String(entityId) === activeEntityId) {
-          document.getElementById('baseline').textContent = `Could not load baseline - ${e.message}`;
-        }
-      }
+        const host = new URL(url).hostname.replace(/^www\./, '');
+        const name = host.split('.')[0].replace(/[-_]/g, ' ');
+        return name.replace(/\b\w/g, char => char.toUpperCase()) || 'Source';
+      } catch (_) { return 'Source'; }
     }
 
-    async function loadChart(entityId) {
-      try {
-        const json = await api(`/drift/${entityId}`);
+    function meaningfulWords(text) {
+      return String(text || '').toLowerCase().match(/[a-z][a-z'-]{3,}/g)?.filter(word => !STOP_WORDS.has(word)) || [];
+    }
 
-        if (String(entityId) !== activeEntityId) return; // a newer selection took over, discard this stale response
+    function extractThemes(rows, limit = 3) {
+      const counts = new Map();
+      for (const row of rows) {
+        for (const word of new Set(meaningfulWords(row.text))) counts.set(word, (counts.get(word) || 0) + 1);
+      }
+      return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit).map(([word, count]) => ({ name: word.replace(/\b\w/g, c => c.toUpperCase()), count, percent: Math.round((count / Math.max(rows.length, 1)) * 100) }));
+    }
 
-        const rows = (Array.isArray(json.timeline) ? json.timeline : [])
-          .map(r => ({ ...r, drift_score: validScore(r.drift_score), _t: rowTime(r) }))
-          .filter(r => r.drift_score !== null);
-        const dated = rows.filter(r => r._t);
-        // Keep undated rows rather than filtering them out - the backend
-        // having data while the chart says "no data" was the core bug.
-        timelineData = dated.length
-          ? dated.slice().sort((a, b) => new Date(a._t) - new Date(b._t))
-          : rows;
+    function tagsFor(text, limit = 4) {
+      const counts = new Map();
+      meaningfulWords(text).forEach(word => counts.set(word, (counts.get(word) || 0) + 1));
+      return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([word]) => word);
+    }
 
-        if (timelineData.length === 0) {
-          renderEmpty('No data yet for this subject.');
-          return;
-        }
+    function filteredByRange(rows) {
+      const range = $('rangeSelect').value;
+      if (range === 'all') return [...rows];
+      const cutoff = Date.now() - Number(range) * 86400000;
+      const ranged = rows.filter(row => !validDate(row) || validDate(row).getTime() >= cutoff);
+      return ranged.length ? ranged : [...rows];
+    }
 
-        if (dated.length && dated.length < rows.length) {
-          setBanner(`${rows.length - dated.length} of ${rows.length} entries had no usable date and are not plotted.`, 'warn');
-        }
+    function matchingRows(rows) {
+      const query = state.query.trim().toLowerCase();
+      if (!query) return rows;
+      return rows.filter(row => `${row.text || ''} ${domainName(row.url)}`.toLowerCase().includes(query));
+    }
 
-        oldestArticle = timelineData[0];
-        newestArticle = timelineData[timelineData.length - 1];
+    function setLoading(loading) {
+      $('refreshButton').disabled = loading;
+      $('refreshButton').textContent = loading ? '…' : '↻';
+    }
 
-        updateStatCards();
-        updateClaimComparison();
-        generateKeyFinding();
+    function renderMetrics(rows) {
+      const current = rows.at(-1);
+      const index = current ? scoreIndex(current.drift_score) : 0;
+      const narrativeShift = current ? scoreIndex(current.narrative_shift) : 0;
+      const status = statusFor(index);
 
-        const labels = timelineData.map((r, i) => (r._t ? String(r._t).slice(0, 10) : `#${i + 1}`));
-        const scores = timelineData.map(r => r.drift_score);
-        const smoothed = movingAverage(scores, 7);
-        const texts = timelineData.map(r => r.text);
-        const urls = timelineData.map(r => r.url || '');
+      $('metricDrift').textContent = String(index);
+      $('metricDriftCaption').innerHTML = `<strong>${escapeText(status.label)}</strong> · latest reading`;
+      $('metricVelocity').textContent = String(narrativeShift);
+      $('metricVelocityCaption').textContent = 'Distance from the earliest relevant coverage';
+      $('metricCoverage').textContent = String(rows.length);
+      $('metricCoverageCaption').textContent = `${new Set(rows.map(row => domainName(row.url))).size} publishers represented`;
 
-        const avg = mean(scores);
-        const sd = stdDev(scores, avg);
-        const RECENT = 8;
-        const pointColors = scores.map((_, i) => i >= scores.length - RECENT ? '#e08468' : 'rgba(163,181,158,0.35)');
-        const pointRadii = scores.map((_, i) => i >= scores.length - RECENT ? 5 : 2);
+      $('gaugeNumber').textContent = String(index);
+      $('gaugeLabel').textContent = status.label;
+      $('gaugeNote').textContent = index < 25 ? 'The latest article is tightly aligned with your topic.' : index < 55 ? 'The latest article is related, but explores a wider angle.' : 'The latest accepted article is near the relevance boundary.';
+      $('gaugeArc').style.strokeDashoffset = String(339.3 * (1 - index / 100));
+    }
 
-        if (!CHART_AVAILABLE) {
-          setBanner('Chart.js failed to load from the CDN - numbers and excerpts still work, the graph does not.', 'warn');
-          return;
-        }
+    function renderThemes(rows) {
+      const themes = extractThemes(rows);
+      const colors = ['pink', 'lime', 'orange'];
+      const symbols = ['✦', '◆', '↗'];
+      $('themeList').innerHTML = themes.length ? themes.map((theme, index) => `
+        <article class="theme-item">
+          <span class="theme-icon ${colors[index]}">${symbols[index]}</span>
+          <span><span class="theme-name">${escapeText(theme.name)}</span><span class="theme-state">Appears across ${theme.count} ${theme.count === 1 ? 'article' : 'articles'}</span></span>
+          <span class="theme-percent">${theme.percent}%</span>
+        </article>`).join('') : '<p class="panel-subtitle">Themes will appear after articles are analyzed.</p>';
+    }
 
-        if (chartInstance) chartInstance.destroy();
+    function renderNarrative(rows) {
+      const earlier = rows[0];
+      const current = rows.at(-1);
+      const fill = (prefix, row) => {
+        const stage = row?.narrative_stage && row.narrative_stage !== 'neutral' ? ` · ${row.narrative_stage}` : '';
+        $(`${prefix}Date`).textContent = row ? `${shortDate(row)}${stage}` : '—';
+        $(`${prefix}Text`).textContent = row ? truncate(row.text, 260) : 'Waiting for coverage.';
+        $(`${prefix}Tags`).innerHTML = row ? tagsFor(row.text).map(tag => `<span class="tag">${escapeText(tag)}</span>`).join('') : '';
+        const link = $(`${prefix}Link`);
+        link.href = row?.url || '#';
+        link.style.visibility = row?.url ? 'visible' : 'hidden';
+      };
+      fill('earlier', earlier);
+      fill('current', current);
+    }
 
-        chartInstance = new Chart(document.getElementById('driftChart'), {
-          type: 'line',
-          data: {
-            labels: labels,
-            datasets: [
-              { label: 'Normal range', data: scores.map(() => avg + sd), borderColor: 'transparent', backgroundColor: 'rgba(147,181,124,0.18)', pointRadius: 0, fill: '+1' },
-              { label: '_lower', data: scores.map(() => avg - sd), borderColor: 'transparent', pointRadius: 0, fill: false },
-              { label: 'Typical level', data: scores.map(() => avg), borderColor: '#93b57c', borderDash: [5, 4], pointRadius: 0, borderWidth: 1.5 },
-              { label: 'Raw drift score', data: scores, borderColor: 'rgba(163,181,158,0.35)', pointBackgroundColor: pointColors, pointRadius: pointRadii, tension: 0.1 },
-              { label: 'Moving average', data: smoothed, borderColor: '#8b9bdb', borderWidth: 2.5, pointRadius: 0, tension: 0.3 }
-            ]
+    function renderCoverage(rows) {
+      const recent = [...rows].slice(-6).reverse();
+      $('coverageSubtitle').textContent = state.query ? `${recent.length} matching results` : 'The latest statements contributing to the drift signal.';
+      $('coverageGrid').innerHTML = recent.length ? recent.map(row => {
+        const publisher = domainName(row.url);
+        const impact = statusFor(scoreIndex(row.narrative_shift));
+        const relevance = Math.round(Number(row.relevance_score || 0) * 100);
+        return `<a class="article-card" href="${escapeText(row.url || '#')}" target="_blank" rel="noopener noreferrer">
+          <div class="article-meta"><span class="publisher"><span class="publisher-mark">${escapeText(publisher.slice(0, 2).toUpperCase())}</span>${escapeText(publisher)}</span><span>${escapeText(relativeDate(row))}</span></div>
+          <div class="article-title">${escapeText(truncate(row.text, 120))}</div>
+          <span class="impact-chip ${impact.className}">${relevance}% topic match · ${escapeText(row.narrative_stage || 'neutral')}</span>
+        </a>`;
+      }).join('') : '<p class="panel-subtitle">No coverage matches this search.</p>';
+    }
+
+    function renderChart(rows) {
+      if (state.chart) { state.chart.destroy(); state.chart = null; }
+      const canvas = $('driftChart');
+      $('chartEmpty').hidden = rows.length > 0;
+      canvas.hidden = rows.length === 0;
+      $('timelineSlider').max = String(Math.max(0, rows.length - 1));
+      $('timelineSlider').value = String(Math.max(0, rows.length - 1));
+      $('timelineDate').textContent = rows.length ? shortDate(rows.at(-1)) : 'No data';
+      if (!rows.length || typeof Chart === 'undefined') return;
+
+      const context = canvas.getContext('2d');
+      const area = context.createLinearGradient(0, 0, 0, 310);
+      area.addColorStop(0, 'rgba(113,59,255,.30)');
+      area.addColorStop(0.7, 'rgba(23,108,255,.06)');
+      area.addColorStop(1, 'rgba(23,108,255,0)');
+      const scores = rows.map(row => clampScore(row.drift_score));
+      const shifts = rows.map(row => clampScore(row.narrative_shift));
+
+      state.chart = new Chart(context, {
+        type: 'line',
+        data: {
+          labels: rows.map(row => shortDate(row)),
+          datasets: [
+            { label: 'Topic drift', data: scores, borderColor: '#713bff', backgroundColor: area, fill: true, tension: .34, borderWidth: 3, pointRadius: scores.map((_, index) => index >= scores.length - 4 ? 5 : 2.5), pointHoverRadius: 7, pointBackgroundColor: '#ffffff', pointBorderColor: '#713bff', pointBorderWidth: 2 },
+            { label: 'Narrative shift', data: shifts, borderColor: '#ef3f8f', borderDash: [6, 5], borderWidth: 2, pointRadius: 2, fill: false, tension: .3 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { intersect: false, mode: 'index' },
+          onClick: (_, elements) => { const row = elements.length ? rows[elements[0].index] : null; if (row?.url) window.open(row.url, '_blank', 'noopener,noreferrer'); },
+          plugins: {
+            legend: { align: 'start', labels: { color: '#716d8d', usePointStyle: true, boxWidth: 7, padding: 18, font: { family: 'DM Sans', size: 11, weight: '600' } } },
+            tooltip: { backgroundColor: '#211a4f', padding: 12, cornerRadius: 10, titleFont: { family: 'Manrope', weight: '700' }, bodyFont: { family: 'DM Sans' }, callbacks: { label: context => `${context.dataset.label}: ${Number(context.raw).toFixed(3)}`, afterLabel: context => truncate(rows[context.dataIndex].text, 90) } }
           },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            onHover: (event, elements) => {
-              if (event.native && event.native.target) {
-                event.native.target.style.cursor = elements.length ? 'pointer' : 'default';
-              }
-            },
-            onClick: (event, elements) => {
-              if (elements.length > 0) {
-                const url = urls[elements[0].index];
-                if (url) window.open(url, '_blank', 'noopener,noreferrer');
-              }
-            },
-            plugins: {
-              legend: { labels: { filter: item => item.text !== '_lower', padding: 14, usePointStyle: true, font: { family: "ui-monospace, monospace", size: 11 } } },
-              tooltip: {
-                backgroundColor: '#1f251f',
-                borderColor: '#4a5a4a',
-                borderWidth: 1,
-                titleColor: '#e7ece3',
-                bodyColor: '#a3b59e',
-                titleFont: { family: "-apple-system, sans-serif" },
-                bodyFont: { family: "-apple-system, sans-serif" },
-                callbacks: { label: ctx => texts[ctx.dataIndex] ? texts[ctx.dataIndex].slice(0, 80) + '...' : `Drift: ${ctx.formattedValue}` }
-              }
-            },
-            scales: {
-              y: {
-                beginAtZero: true, suggestedMax: 1,
-                title: { display: true, text: 'drift score', color: '#798c76', font: { size: 11 } },
-                grid: { color: 'rgba(231,236,227,0.07)' },
-                ticks: { color: '#798c76', font: { size: 10.5 } }
-              },
-              x: {
-                ticks: { maxTicksLimit: 15, color: '#798c76', font: { size: 10.5 } },
-                grid: { color: 'rgba(231,236,227,0.05)' }
-              }
-            }
+          scales: {
+            x: { grid: { display: false }, border: { display: false }, ticks: { color: '#908ba9', maxTicksLimit: 8, font: { family: 'DM Sans', size: 10 } } },
+            y: { beginAtZero: true, suggestedMax: 1, grid: { color: 'rgba(111,104,145,.10)' }, border: { display: false }, ticks: { color: '#908ba9', maxTicksLimit: 5, font: { family: 'DM Sans', size: 10 } } }
           }
-        });
-      } catch (e) {
-        console.error('Failed to load drift data:', e);
-        if (String(entityId) !== activeEntityId) return;
-        renderEmpty(`Could not load drift data - ${e.message}${await diagnose()}`);
-        setBanner(e.message, 'error');
-      }
-    }
-
-    async function loadDashboard(entityId) {
-      const select = document.getElementById('entitySelect');
-      currentEntityName = select.options[select.selectedIndex]?.textContent || '';
-      activeEntityId = String(entityId); // this is the only entity allowed to render from now on
-
-      // reset immediately so stale content from the previous entity never lingers on screen mid-fetch
-      document.getElementById('subtitle').textContent = `tracking semantic drift in ${currentEntityName}'s messaging`;
-      document.getElementById('baseline').textContent = 'Loading baseline...';
-      document.getElementById('key-finding-text').textContent = 'Loading...';
-      setBanner(null);
-
-      await Promise.allSettled([loadBaseline(entityId), loadChart(entityId)]);
-    }
-
-    let isAdding = false;
-
-    /** Polls until the worker has stored something. Tolerates transient
-     *  failures instead of aborting the whole add flow on the first blip. */
-    async function waitForData(entityId, maxAttempts = 15, intervalMs = 2000) {
-      let consecutiveErrors = 0;
-      for (let i = 0; i < maxAttempts; i++) {
-        try {
-          const json = await api(`/drift/${entityId}`, {}, 10000);
-          consecutiveErrors = 0;
-          if (json.timeline && json.timeline.length > 0) return true;
-        } catch (e) {
-          if (++consecutiveErrors >= 3) throw e;
         }
-        await new Promise(r => setTimeout(r, intervalMs));
+      });
+    }
+
+    function render() {
+      const ranged = filteredByRange(state.rows);
+      const visible = matchingRows(ranged);
+      state.filteredRows = visible;
+      renderMetrics(ranged);
+      renderThemes(visible);
+      renderNarrative(ranged);
+      renderCoverage(visible);
+      renderChart(visible);
+
+      const first = state.rows[0];
+      $('trackingSince').textContent = first ? `Tracked since ${shortDate(first)}` : 'Waiting for coverage';
+      $('entityName').textContent = state.entityName || 'Untitled subject';
+      $('entityTopic').textContent = state.entityTopic || '';
+      $('entitySubtitle').hidden = !state.entityTopic;
+      $('scopeChip').textContent = state.sourceScope === 'official' ? 'Official messaging' : 'Public coverage';
+      $('exportLink').href = state.entityId ? `${API_BASE}/export/${state.entityId}` : '#';
+    }
+
+    async function loadEntity(entityId, quiet = false) {
+      if (!entityId) return;
+      state.entityId = Number(entityId);
+      const selectedEntity = state.entities.find(entity => Number(entity.id) === state.entityId);
+      state.entityName = selectedEntity?.name || 'Tracked subject';
+      state.entityTopic = selectedEntity?.topic || '';
+      state.sourceScope = selectedEntity?.source_scope || 'coverage';
+      setLoading(true);
+      try {
+        const result = await api(`/drift/${state.entityId}`);
+        state.rows = (Array.isArray(result.timeline) ? result.timeline : [])
+          .filter(row => row && Number.isFinite(Number(row.drift_score)))
+          .sort((a, b) => (validDate(a)?.getTime() || 0) - (validDate(b)?.getTime() || 0));
+        $('emptyState').hidden = true;
+        $('dashboard').hidden = false;
+        render();
+        if (!quiet && !state.rows.length) toast('Subject created. Waiting for the worker to store coverage.');
+      } catch (error) {
+        toast(`Could not load the subject: ${error.message}`, 'error');
+      } finally { setLoading(false); }
+    }
+
+    async function loadEntities(preferredId = null) {
+      const result = await api('/entities');
+      state.entities = Array.isArray(result.entities) ? result.entities : [];
+      const select = $('entitySelect');
+      select.innerHTML = state.entities.map(entity => `<option value="${Number(entity.id)}">${escapeText(entity.name)}</option>`).join('');
+      if (!state.entities.length) {
+        state.entityId = null;
+        state.rows = [];
+        $('dashboard').hidden = true;
+        $('emptyState').hidden = false;
+        return;
+      }
+      const target = preferredId && state.entities.some(entity => Number(entity.id) === Number(preferredId)) ? Number(preferredId) : Number(state.entities[0].id);
+      select.value = String(target);
+      await loadEntity(target, true);
+    }
+
+    async function waitForCoverage(entityId, attempts = 30) {
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        const result = await api(`/drift/${entityId}`, {}, 10000);
+        if (Array.isArray(result.timeline) && result.timeline.length) return true;
+        await new Promise(resolve => setTimeout(resolve, 2000));
       }
       return false;
     }
 
-    async function addNewEntity() {
-      if (isAdding) return; // guard against double-click firing this twice
-
-      const name = document.getElementById('newEntityName').value.trim();
-      const termsRaw = document.getElementById('newEntityTerms').value.trim();
-      if (!name || !termsRaw) {
-        setBanner('Enter both a name and at least one search term.', 'warn');
-        return;
+    function openSubjectModal() {
+      $('subjectForm').reset();
+      for (const id of ['subjectName', 'subjectTopic', 'subjectAnchor', 'subjectAliases', 'subjectTerms']) {
+        $(id).value = '';
       }
-      const search_terms = termsRaw.split(',').map(t => t.trim()).filter(Boolean);
-      const status = document.getElementById('addStatus');
-      const btn = document.getElementById('addEntityBtn');
+      $('subjectModal').hidden = false;
+      $('formStatus').textContent = '';
+      const today = new Date();
+      const defaultStart = new Date(today.getFullYear() - 3, today.getMonth(), today.getDate());
+      const isoDate = value => value.toISOString().slice(0, 10);
+      $('historyStart').max = isoDate(today);
+      $('historyEnd').max = isoDate(today);
+      if (!$('historyStart').value) $('historyStart').value = isoDate(defaultStart);
+      setTimeout(() => $('subjectName').focus(), 0);
+    }
 
-      isAdding = true;
-      btn.disabled = true;
-      btn.textContent = 'working...';
-      setBanner(null);
+    function closeSubjectModal() {
+      if ($('submitSubject').disabled) return;
+      $('subjectModal').hidden = true;
+    }
 
+    async function createSubject(event) {
+      event.preventDefault();
+      const name = $('subjectName').value.trim();
+      const topic = $('subjectTopic').value.trim();
+      const anchorText = $('subjectAnchor').value.trim();
+      const aliases = $('subjectAliases').value.split(',').map(value => value.trim()).filter(Boolean).slice(0, 20);
+      const searchTerms = $('subjectTerms').value.split(',').map(term => term.trim()).filter(Boolean).slice(0, 10);
+      const sourceScope = $('sourceScope').value;
+      const officialDomains = $('officialDomains').value.split(',').map(value => value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '')).filter(Boolean).slice(0, 20);
+      const historyStart = $('historyStart').value || null;
+      const historyEnd = $('historyEnd').value || null;
+      if (!name || !topic) { $('formStatus').textContent = 'Enter both a subject and the exact topic to track.'; return; }
+      if (!historyStart) { $('formStatus').textContent = 'Choose how far back the archive search should begin.'; return; }
+      if (historyEnd && historyStart > historyEnd) { $('formStatus').textContent = 'The historical start date must be before the end date.'; return; }
+      if (sourceScope === 'official' && !officialDomains.length) { $('formStatus').textContent = 'Official mode needs at least one official domain.'; return; }
+
+      const button = $('submitSubject');
+      button.disabled = true;
+      button.textContent = 'Creating…';
       try {
-        status.textContent = 'setting up...';
+        $('formStatus').textContent = 'Creating the subject…';
         const created = await api('/entities', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, search_terms })
+          body: JSON.stringify({
+            name,
+            topic,
+            anchor_text: anchorText,
+            aliases,
+            search_terms: searchTerms,
+            source_scope: sourceScope,
+            official_domains: officialDomains,
+            history_start: historyStart,
+            history_end: historyEnd
+          })
         });
-
-        status.textContent = `searching for "${name}"...`;
-        const ingest = await api(`/trigger-ingest/${created.id}`, { method: 'POST' }, INGEST_TIMEOUT_MS);
-
-        const queued = (ingest.results || []).filter(r => r.queued).length;
-        if (queued === 0) {
-          status.textContent = 'no articles found for those terms - try different ones.';
-          await loadEntities();
-          return;
+        $('formStatus').textContent = 'Searching and creating embeddings…';
+        const ingestion = await api(`/trigger-ingest/${created.id}`, { method: 'POST' }, INGEST_TIMEOUT);
+        const queued = (ingestion.results || []).filter(item => item.queued).length;
+        if (!queued) {
+          const firstError = (ingestion.results || []).find(item => item.error)?.error;
+          throw new ApiError(firstError || 'No results passed the subject and topic relevance checks.');
         }
-
-        status.textContent = 'analyzing articles...';
-        const gotData = await waitForData(created.id);
-
-        if (!gotData) console.warn('no rows yet - is the worker running? (python3 -m app.worker)');
-        status.textContent = gotData
-          ? 'done.'
-          : 'still working on it - give it a moment, then re-select the subject.';
-
-        await loadEntities();
-        const select = document.getElementById('entitySelect');
-        select.value = created.id;
-        await loadDashboard(created.id);
-      } catch (e) {
-        console.error(e);
-        const hint = e.status === 429 ? '' : await diagnose();
-        status.textContent = `failed: ${e.message}${hint}`;
-        setBanner(`${e.message}${hint}`, 'error');
+        $('formStatus').textContent = 'The worker is analyzing coverage…';
+        const ready = await waitForCoverage(created.id);
+        $('subjectModal').hidden = true;
+        $('subjectForm').reset();
+        await loadEntities(created.id);
+        toast(ready ? `${name} is ready.` : `${name} was queued. Data will appear shortly.`, ready ? 'success' : '');
+      } catch (error) {
+        $('formStatus').textContent = `Could not add subject: ${error.message}`;
+        toast(error.message, 'error');
       } finally {
-        isAdding = false;
-        btn.disabled = false;
-        btn.textContent = 'add & fetch';
+        button.disabled = false;
+        button.textContent = 'Add & analyze';
       }
     }
 
-    async function resetAndLoad() {
-      // Wipe everything on every page load/refresh, so data only ever
-      // exists for whatever was most recently searched. A failure here
-      // must NOT prevent loadEntities() from running - that's what used to
-      // leave the whole page frozen on "loading..." with nothing in console.
-      try {
-        await api('/reset', { method: 'POST' });
-      } catch (e) {
-        console.warn('reset failed:', e);
-        setBanner(`Could not reset the database - ${e.message}`, 'warn');
+    $('addSubjectButton').addEventListener('click', openSubjectModal);
+    $('subjectForm').addEventListener('submit', createSubject);
+    $('subjectModal').addEventListener('click', event => { if (event.target === $('subjectModal')) closeSubjectModal(); });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') closeSubjectModal(); });
+    $('entitySelect').addEventListener('change', event => loadEntity(event.target.value));
+    $('rangeSelect').addEventListener('change', render);
+    $('refreshButton').addEventListener('click', () => loadEntity(state.entityId));
+    $('globalSearch').addEventListener('input', event => { state.query = event.target.value; render(); });
+    $('timelineSlider').addEventListener('input', event => {
+      const index = Number(event.target.value);
+      const row = state.filteredRows[index];
+      $('timelineDate').textContent = row ? shortDate(row) : 'No data';
+      if (state.chart && row) {
+        state.chart.setActiveElements([{ datasetIndex: 0, index }]);
+        state.chart.tooltip.setActiveElements([{ datasetIndex: 0, index }], { x: 0, y: 0 });
+        state.chart.update();
       }
+    });
 
-      try {
-        await loadEntities();
-      } catch (e) {
-        console.error('entities failed:', e);
-        renderEmpty(`Backend not responding - ${e.message}${await diagnose()}`);
-        setBanner(`${e.message}`, 'error');
-        console.error('start the API with: uvicorn app.main:app --reload');
-      }
-    }
+    window.openSubjectModal = openSubjectModal;
+    window.closeSubjectModal = closeSubjectModal;
 
-    updateLogMeta();
-    resetAndLoad();
+    (async function initialize() {
+      setLoading(true);
+      try { await loadEntities(); }
+      catch (error) {
+        $('dashboard').hidden = true;
+        $('emptyState').hidden = false;
+        $('emptyState').querySelector('h2').textContent = 'DriftWatch could not connect';
+        $('emptyState').querySelector('p').textContent = `${error.message} Check docker compose ps and the API logs.`;
+        toast(error.message, 'error');
+      } finally { setLoading(false); }
+    })();
   </script>
 </body>
 </html>

@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: driftwatch-local-only
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+      - ./migrations:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U driftwatch -d driftwatch"]
       interval: 5s

@@ -8,8 +8,9 @@ import logging
 import os
 import time
 from collections import defaultdict
+from datetime import date
 from pathlib import Path
-from typing import Annotated, Any, Callable
+from typing import Annotated, Any, Callable, Literal
 from uuid import uuid4
 
 import psycopg
@@ -18,7 +19,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from psycopg_pool import PoolTimeout
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.db import get_conn
 from app.scoring import (
@@ -240,20 +241,32 @@ def health() -> dict[str, str]:
 
 
 class NewEntity(BaseModel):
-    """Validated payload for the one active dashboard subject."""
+    """A subject plus the exact topic whose coverage should be tracked."""
 
     name: str = Field(min_length=1, max_length=100)
-    search_terms: list[str] = Field(min_length=1, max_length=10)
+    topic: str = Field(min_length=2, max_length=200)
+    anchor_text: str = Field(default="", max_length=1000)
+    aliases: list[str] = Field(default_factory=list, max_length=20)
+    search_terms: list[str] = Field(default_factory=list, max_length=10)
+    source_scope: Literal["coverage", "official"] = "coverage"
+    official_domains: list[str] = Field(default_factory=list, max_length=20)
+    history_start: date | None = None
+    history_end: date | None = None
 
-    @field_validator("name")
+    @field_validator("name", "topic")
     @classmethod
     def normalize_name(cls, value: str) -> str:
         normalized = value.strip()
         if not normalized:
-            raise ValueError("name cannot be blank")
+            raise ValueError("name and topic cannot be blank")
         return normalized
 
-    @field_validator("search_terms")
+    @field_validator("anchor_text")
+    @classmethod
+    def normalize_anchor_text(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("search_terms", "aliases", "official_domains")
     @classmethod
     def normalize_search_terms(cls, values: list[str]) -> list[str]:
         normalized: list[str] = []
@@ -268,9 +281,17 @@ class NewEntity(BaseModel):
             if key not in seen:
                 seen.add(key)
                 normalized.append(term)
-        if not normalized:
-            raise ValueError("at least one non-blank search term is required")
         return normalized
+
+    @model_validator(mode="after")
+    def validate_source_scope(self) -> "NewEntity":
+        if self.source_scope == "official" and not self.official_domains:
+            raise ValueError("official_domains is required when source_scope is official")
+        if self.history_start and self.history_end and self.history_start > self.history_end:
+            raise ValueError("history_start cannot be after history_end")
+        if self.history_start and self.history_start > date.today():
+            raise ValueError("history_start cannot be in the future")
+        return self
 
 
 @app.post("/reset", dependencies=[Depends(rate_limit(limit=10, window_seconds=60))])
@@ -289,8 +310,21 @@ def reset_all() -> dict[str, str]:
 def get_entities() -> dict[str, list[dict[str, Any]]]:
     """List available entities."""
     with get_conn() as conn:
-        rows = conn.execute("SELECT id, name FROM entities ORDER BY id").fetchall()
-    return {"entities": [{"id": row[0], "name": row[1]} for row in rows]}
+        rows = conn.execute(
+            """
+            SELECT id, name, topic, source_scope, history_start, history_end
+            FROM entities ORDER BY id
+            """
+        ).fetchall()
+    return {
+        "entities": [
+            {
+                "id": row[0], "name": row[1], "topic": row[2],
+                "source_scope": row[3], "history_start": row[4], "history_end": row[5],
+            }
+            for row in rows
+        ]
+    }
 
 
 @app.post(
@@ -306,17 +340,30 @@ def create_entity(payload: NewEntity) -> dict[str, Any]:
         conn.execute("DELETE FROM entities")
         row = conn.execute(
             """
-            INSERT INTO entities (name, entity_type, search_terms)
-            VALUES (%s, %s, %s)
+            INSERT INTO entities
+                (name, entity_type, search_terms, topic, anchor_text, aliases,
+                 source_scope, official_domains, history_start, history_end)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING id
             """,
-            (payload.name, "custom", payload.search_terms),
+            (
+                payload.name,
+                "custom",
+                payload.search_terms or [payload.topic],
+                payload.topic,
+                payload.anchor_text or None,
+                payload.aliases,
+                payload.source_scope,
+                payload.official_domains,
+                payload.history_start,
+                payload.history_end,
+            ),
         ).fetchone()
         if row is None:
             raise RuntimeError("PostgreSQL did not return the new entity id")
         conn.commit()
     invalidate_centroid_cache()
-    return {"id": row[0], "name": payload.name}
+    return {"id": row[0], "name": payload.name, "topic": payload.topic}
 
 
 def _entity_exists(entity_id: int) -> bool:
@@ -340,6 +387,11 @@ def get_drift(entity_id: EntityId) -> dict[str, Any]:
                 "url": row[3],
                 "drift_score": row[4],
                 "ingested_at": row[5],
+                "narrative_shift": row[6],
+                "relevance_score": row[7],
+                "title": row[8],
+                "source_name": row[9],
+                "narrative_stage": row[10],
             }
             for row in results
         ],
@@ -365,7 +417,10 @@ def export_csv(entity_id: EntityId) -> StreamingResponse:
     results = score_all_statements(entity_id)
     output = io.StringIO(newline="")
     writer = csv.writer(output)
-    writer.writerow(["id", "text", "published_at", "url", "drift_score", "ingested_at"])
+    writer.writerow([
+        "id", "text", "published_at", "url", "topic_drift", "ingested_at",
+        "narrative_shift", "relevance_score", "title", "source_name", "narrative_stage",
+    ])
     writer.writerows(results)
     response = StreamingResponse(iter([output.getvalue()]), media_type="text/csv; charset=utf-8")
     response.headers["Content-Disposition"] = f'attachment; filename="entity_{entity_id}_drift.csv"'
@@ -380,21 +435,50 @@ def export_csv(entity_id: EntityId) -> StreamingResponse:
 def trigger_ingest(entity_id: EntityId) -> dict[str, Any]:
     """Fetch, embed, and enqueue every configured search term."""
     try:
-        from app.ingest import run_ingestion
+        from app.ingest import run_historical_ingestion, run_ingestion
     except Exception as exc:
         logger.exception("Could not initialize the ingestion pipeline")
         raise HTTPException(status_code=503, detail="Ingestion pipeline is unavailable") from exc
 
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT search_terms FROM entities WHERE id = %s", (entity_id,)
+            """
+            SELECT search_terms, topic, history_start, history_end
+            FROM entities WHERE id = %s
+            """,
+            (entity_id,),
         ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail=f"Entity {entity_id} not found")
 
-    terms = list(row[0] or [])
-    if not terms:
-        raise HTTPException(status_code=422, detail="Entity has no search terms")
+    terms = list(row[0] or []) or [str(row[1])]
+
+    if row[2] is not None:
+        try:
+            summary = run_historical_ingestion(
+                terms,
+                entity_id,
+                start_date=row[2],
+                end_date=row[3],
+            )
+            return {
+                "entity_id": entity_id,
+                "historical": True,
+                "results": [
+                    {
+                        "query": f"{row[2]} to {row[3] or date.today()}",
+                        "queued": summary["queued_batches"] > 0,
+                        **summary,
+                    }
+                ],
+            }
+        except Exception as exc:
+            logger.exception("Historical ingestion failed for entity %s", entity_id)
+            return {
+                "entity_id": entity_id,
+                "historical": True,
+                "results": [{"query": "historical archive", "queued": False, "error": f"{type(exc).__name__}: {exc}"}],
+            }
 
     results: list[dict[str, Any]] = []
     for term in terms:

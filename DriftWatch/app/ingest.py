@@ -1,12 +1,17 @@
-"""SerpApi article retrieval, embedding, and RQ enqueueing."""
+"""Fetch news, reject off-topic results, embed, and queue persistence."""
 
 from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
+import unicodedata
+from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import Any, Mapping, Sequence
+from urllib.parse import urlparse
 
 import redis
 import requests
@@ -14,6 +19,7 @@ from dotenv import load_dotenv
 from rq import Queue, Retry
 from sentence_transformers import SentenceTransformer
 
+from app.db import get_conn
 from app.worker import store_embeddings
 
 load_dotenv()
@@ -21,6 +27,8 @@ logger = logging.getLogger(__name__)
 
 MODEL_NAME = os.getenv("EMBEDDING_MODEL", "all-MiniLM-L6-v2")
 SERPAPI_URL = "https://serpapi.com/search.json"
+TOPIC_RELEVANCE_THRESHOLD = float(os.getenv("TOPIC_RELEVANCE_THRESHOLD", "0.35"))
+SERPAPI_REQUEST_DELAY_SECONDS = float(os.getenv("SERPAPI_REQUEST_DELAY_SECONDS", "0.35"))
 _model: SentenceTransformer | None = None
 _queue: Queue | None = None
 _init_lock = threading.Lock()
@@ -30,10 +38,21 @@ class IngestionError(RuntimeError):
     """Raised when an external ingestion dependency fails."""
 
 
+@dataclass(frozen=True)
+class EntityConfig:
+    entity_id: int
+    name: str
+    topic: str
+    anchor_text: str
+    aliases: tuple[str, ...]
+    source_scope: str
+    official_domains: tuple[str, ...]
+
+
 def _required_env(name: str) -> str:
     value = os.getenv(name, "").strip()
     if not value:
-        raise IngestionError(f"{name} is required; copy .env.example to .env and fill it in")
+        raise IngestionError(f"{name} is required; add it to your .env file")
     return value
 
 
@@ -63,11 +82,53 @@ def _get_queue() -> Queue:
     return _queue
 
 
+def load_entity_config(entity_id: int) -> EntityConfig:
+    with get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT id, name, topic, anchor_text, aliases,
+                   source_scope, official_domains
+            FROM entities
+            WHERE id = %s
+            """,
+            (entity_id,),
+        ).fetchone()
+    if row is None:
+        raise IngestionError(f"Entity {entity_id} does not exist")
+    if not row[2] or not str(row[2]).strip():
+        raise IngestionError(
+            "This subject has no tracked topic. Apply migration 003 and create it again."
+        )
+    return EntityConfig(
+        entity_id=int(row[0]),
+        name=str(row[1]).strip(),
+        topic=str(row[2]).strip(),
+        anchor_text=str(row[3] or "").strip(),
+        aliases=tuple(str(value).strip() for value in (row[4] or []) if str(value).strip()),
+        source_scope=str(row[5] or "coverage").strip(),
+        official_domains=tuple(
+            str(value).strip().lower() for value in (row[6] or []) if str(value).strip()
+        ),
+    )
+
+
+def build_search_query(config: EntityConfig, search_term: str = "") -> str:
+    """Force every SerpApi request to contain both the entity and tracked topic."""
+    # Keep the entity exact, but leave topic words unquoted: exact-phrase topic
+    # matching is too brittle for older coverage whose wording naturally differs.
+    pieces = [f'"{config.name}"', f"({config.topic})"]
+    term = str(search_term or "").strip()
+    if term and term.casefold() not in {config.name.casefold(), config.topic.casefold()}:
+        pieces.append(term)
+    if config.source_scope == "official" and config.official_domains:
+        sites = " OR ".join(f"site:{domain}" for domain in config.official_domains)
+        pieces.append(f"({sites})")
+    return " ".join(pieces)
+
+
 def flatten_news_results(raw_results: Any) -> list[dict[str, Any]]:
-    """Flatten Google News clusters and remove duplicate links/titles."""
     if not isinstance(raw_results, list):
         return []
-
     flattened: list[dict[str, Any]] = []
     for item in raw_results:
         if not isinstance(item, dict):
@@ -82,107 +143,237 @@ def flatten_news_results(raw_results: Any) -> list[dict[str, Any]]:
             flattened.extend(
                 story for story in stories if isinstance(story, dict) and story.get("title")
             )
-
     seen: set[str] = set()
-    deduplicated: list[dict[str, Any]] = []
+    result: list[dict[str, Any]] = []
     for article in flattened:
         key = str(article.get("link") or article.get("title") or "").strip()
         if key and key not in seen:
             seen.add(key)
-            deduplicated.append(article)
-    return deduplicated
+            result.append(article)
+    return result
 
 
-def fetch_articles_from_serpapi(search_query: str, num_articles: int = 10) -> list[dict[str, Any]]:
-    """Fetch and validate Google News results from SerpApi."""
+def _date_filter(start_date: date | None, end_date: date | None) -> str | None:
+    if start_date is None and end_date is None:
+        return None
+    start = start_date or date(2000, 1, 1)
+    end = end_date or date.today()
+    if start > end:
+        raise ValueError("start_date cannot be after end_date")
+    return f"cdr:1,cd_min:{start:%m/%d/%Y},cd_max:{end:%m/%d/%Y}"
+
+
+def historical_windows(start_date: date, end_date: date, days: int = 180) -> list[tuple[date, date]]:
+    """Split a long archive into bounded windows so older results are not crowded out."""
+    if start_date > end_date:
+        raise ValueError("start_date cannot be after end_date")
+    if days < 30 or days > 366:
+        raise ValueError("window days must be between 30 and 366")
+    windows: list[tuple[date, date]] = []
+    cursor = start_date
+    while cursor <= end_date:
+        window_end = min(cursor + timedelta(days=days - 1), end_date)
+        windows.append((cursor, window_end))
+        cursor = window_end + timedelta(days=1)
+    return windows
+
+
+def sampled_historical_windows(
+    start_date: date, end_date: date, max_windows: int = 12
+) -> list[tuple[date, date]]:
+    """Create a representative, evenly spaced sample for a long date range."""
+    if max_windows < 1:
+        raise ValueError("max_windows must be positive")
+    total_days = (end_date - start_date).days + 1
+    window_days = max(30, min(366, (total_days + max_windows - 1) // max_windows))
+    return historical_windows(start_date, end_date, days=window_days)
+
+
+def fetch_articles_from_serpapi(
+    search_query: str,
+    num_articles: int = 10,
+    start_date: date | None = None,
+    end_date: date | None = None,
+    start_offset: int = 0,
+) -> list[dict[str, Any]]:
     query = str(search_query).strip()
     if not query:
         raise ValueError("search_query cannot be blank")
-    if len(query) > 200:
-        raise ValueError("search_query cannot exceed 200 characters")
-    if isinstance(num_articles, bool) or not isinstance(num_articles, int) or not 1 <= num_articles <= 100:
-        raise ValueError("num_articles must be an integer between 1 and 100")
+    if not 1 <= int(num_articles) <= 100:
+        raise ValueError("num_articles must be between 1 and 100")
+    date_filter = _date_filter(start_date, end_date)
+    dated_query = query
+    if start_date is not None or end_date is not None:
+        first_day = (start_date or date(2000, 1, 1)) - timedelta(days=1)
+        last_day = (end_date or date.today()) + timedelta(days=1)
+        dated_query = f"{query} after:{first_day.isoformat()} before:{last_day.isoformat()}"
+    params: dict[str, Any] = {
+        "q": dated_query,
+        "engine": "google" if date_filter else "google_news",
+        "api_key": _required_env("SERPAPI_KEY"),
+        "num": int(num_articles),
+        "hl": "en",
+        "gl": "us",
+        "start": max(0, int(start_offset)),
+    }
+    if date_filter:
+        params["tbm"] = "nws"
+        params["tbs"] = f"{date_filter},ar:1"
 
-    try:
-        response = requests.get(
-            SERPAPI_URL,
-            params={
-                "q": query,
-                "engine": "google_news",
-                "api_key": _required_env("SERPAPI_KEY"),
-                "num": num_articles,
-            },
-            timeout=(5, 20),
-        )
-        response.raise_for_status()
-    except requests.Timeout as exc:
-        raise IngestionError("SerpApi timed out") from exc
-    except requests.RequestException as exc:
-        raise IngestionError(f"SerpApi request failed: {exc}") from exc
+    response = None
+    for attempt in range(2):
+        try:
+            response = requests.get(SERPAPI_URL, params=params, timeout=(7, 15))
+            response.raise_for_status()
+            break
+        except requests.Timeout:
+            if attempt == 0:
+                logger.warning("SerpApi timed out; retrying archive request once")
+                time.sleep(1.5)
+                continue
+            raise IngestionError("SerpApi timed out after two attempts") from None
+        except requests.RequestException as exc:
+            status = exc.response.status_code if exc.response is not None else "network"
+            if attempt == 0 and isinstance(status, int) and (status == 429 or status >= 500):
+                logger.warning("SerpApi returned %s; retrying once", status)
+                time.sleep(1.5)
+                continue
+            raise IngestionError(f"SerpApi request failed (status: {status})") from None
 
+    if response is None:
+        raise IngestionError("SerpApi returned no response")
     try:
         payload = response.json()
-    except ValueError as exc:
-        raise IngestionError("SerpApi returned invalid JSON") from exc
+    except ValueError:
+        raise IngestionError("SerpApi returned invalid JSON") from None
     if not isinstance(payload, dict):
-        raise IngestionError("SerpApi returned an unexpected response shape")
+        raise IngestionError("SerpApi returned an unexpected response")
     if payload.get("error"):
-        raise IngestionError(f"SerpApi error: {payload['error']}")
-
-    articles = flatten_news_results(payload.get("news_results"))
-    logger.info("SerpApi returned %s usable articles for %r", len(articles), query)
-    return articles[:num_articles]
+        raise IngestionError(f"SerpApi error: {str(payload['error'])[:200]}")
+    return flatten_news_results(payload.get("news_results"))[: int(num_articles)]
 
 
-def extract_and_embed_articles(
-    articles: Sequence[Mapping[str, Any]],
-) -> tuple[list[Mapping[str, Any]], list[list[float]]]:
-    """Build article text and create aligned 384-dimensional embeddings."""
-    valid_articles: list[Mapping[str, Any]] = []
+def _normalized(value: str) -> str:
+    value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", " ", value.casefold()).strip()
+
+
+def entity_mentioned(article: Mapping[str, Any], config: EntityConfig) -> bool:
+    text = _normalized(f"{article.get('title', '')} {article.get('snippet', '')}")
+    if not text:
+        return False
+    padded = f" {text} "
+    return any(
+        f" {_normalized(candidate)} " in padded
+        for candidate in (config.name, *config.aliases)
+        if _normalized(candidate)
+    )
+
+
+def _official_source(article: Mapping[str, Any], domains: Sequence[str]) -> bool:
+    host = urlparse(str(article.get("link") or "")).hostname or ""
+    host = host.casefold().removeprefix("www.")
+    return any(host == domain or host.endswith(f".{domain}") for domain in domains)
+
+
+def _article_text(article: Mapping[str, Any]) -> str:
+    source = article.get("source")
+    source_name = source.get("name", "") if isinstance(source, Mapping) else source or ""
+    return " ".join(
+        str(value).strip()
+        for value in (article.get("title"), article.get("snippet"), source_name)
+        if value and str(value).strip()
+    )
+
+
+def classify_narrative_stage(text: str) -> str:
+    """Identify promise, delay, and delivery language without conflating it with topic similarity."""
+    normalized = _normalized(text)
+    patterns = {
+        "delayed": (
+            r"\bdelay(?:ed|s)?\b", r"\bpostpon(?:e|ed|ement)\b", r"\bpushed back\b",
+            r"\bnot ready\b", r"\bslip(?:ped|s)?\b", r"\blonger than expected\b",
+        ),
+        "delivered": (
+            r"\bavailable (?:now|today)\b", r"\brelease(?:d|s)?\b", r"\bship(?:ped|s)?\b",
+            r"\brolling out now\b", r"\blaunch(?:ed|es)?\b", r"\bhas arrived\b",
+        ),
+        "opposed": (
+            r"\bno ads?\b", r"\bad free\b", r"\bwithout ads?\b",
+            r"\bwill not (?:have|add|run|show) ads?\b", r"\bno plans? (?:for|on|to add) advertising\b",
+            r"\bagainst (?:the )?(?:idea of )?advertising\b",
+        ),
+        "adopted": (
+            r"\bad supported\b", r"\bwith ads?\b", r"\bads? tier\b",
+            r"\badvertising plan\b", r"\bintroduc(?:e|ed|ing) ads?\b",
+        ),
+        "promised": (
+            r"\bwill (?:be|become|gain|bring|come|launch|arrive|support|deliver)\b",
+            r"\bcoming (?:soon|later|in)\b", r"\bplans? to\b", r"\bexpected to\b",
+            r"\bin the months to come\b", r"\bnext year\b",
+        ),
+    }
+    for stage in ("delayed", "opposed", "delivered", "adopted", "promised"):
+        if any(re.search(pattern, normalized) for pattern in patterns[stage]):
+            return stage
+    return "neutral"
+
+
+def filter_and_embed_articles(
+    articles: Sequence[Mapping[str, Any]], config: EntityConfig
+) -> tuple[list[dict[str, Any]], list[list[float]], list[float]]:
+    """Apply entity/domain gates, then semantic topic relevance."""
+    candidates: list[dict[str, Any]] = []
     texts: list[str] = []
-    for article in articles:
-        if not isinstance(article, Mapping):
+    for source_article in articles:
+        if not isinstance(source_article, Mapping) or not entity_mentioned(source_article, config):
             continue
-        title = str(article.get("title") or "").strip()
-        snippet = str(article.get("snippet") or "").strip()
-        source = article.get("source")
-        if isinstance(source, Mapping):
-            source_name = str(source.get("name") or "").strip()
-        else:
-            source_name = str(source or "").strip()
-        text = " ".join(part for part in (title, snippet, source_name) if part)
+        if (
+            config.source_scope == "official"
+            and config.official_domains
+            and not _official_source(source_article, config.official_domains)
+        ):
+            continue
+        text = _article_text(source_article)
         if text:
-            valid_articles.append(article)
+            candidates.append(dict(source_article))
             texts.append(text)
 
-    if not texts:
-        return [], []
-
-    embeddings = _get_model().encode(
-        texts,
+    anchor = config.anchor_text or f"{config.name}: {config.topic}"
+    encoded = _get_model().encode(
+        [anchor, *texts],
         show_progress_bar=False,
         convert_to_numpy=True,
         normalize_embeddings=True,
     )
-    vectors = [[float(value) for value in row] for row in embeddings.tolist()]
-    if any(len(vector) != 384 for vector in vectors):
-        raise IngestionError(f"{MODEL_NAME} did not produce 384-dimensional embeddings")
-    return valid_articles, vectors
+    topic_vector = [float(value) for value in encoded[0].tolist()]
+    accepted: list[dict[str, Any]] = []
+    vectors: list[list[float]] = []
+    for article, vector in zip(candidates, encoded[1:], strict=True):
+        score = float(vector @ encoded[0])
+        if score >= TOPIC_RELEVANCE_THRESHOLD:
+            article["_relevance_score"] = score
+            article["_narrative_stage"] = classify_narrative_stage(_article_text(article))
+            accepted.append(article)
+            vectors.append([float(value) for value in vector.tolist()])
+    return accepted, vectors, topic_vector
+
+
+def _save_topic_embedding(entity_id: int, topic_vector: Sequence[float]) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE entities SET topic_embedding = %s WHERE id = %s",
+            (list(topic_vector), entity_id),
+        )
 
 
 def queue_ingestion_job(
-    articles: Sequence[Mapping[str, Any]],
-    embeddings: Sequence[Sequence[float]],
-    entity_id: int,
+    articles: Sequence[Mapping[str, Any]], embeddings: Sequence[Sequence[float]], entity_id: int
 ) -> str | None:
-    """Queue one validated persistence job and return its RQ job id."""
-    if not articles or not embeddings:
+    if not articles:
         return None
     if len(articles) != len(embeddings):
-        raise ValueError("articles and embeddings must contain the same number of items")
-    if isinstance(entity_id, bool) or not isinstance(entity_id, int) or entity_id <= 0:
-        raise ValueError("entity_id must be a positive integer")
-
+        raise ValueError("articles and embeddings must have the same length")
     job = _get_queue().enqueue(
         store_embeddings,
         list(articles),
@@ -196,30 +387,82 @@ def queue_ingestion_job(
     return job.id
 
 
-def run_ingestion(search_query: str, entity_id: int, num_articles: int = 10) -> bool:
-    """Fetch, embed, and queue one search query."""
-    articles = fetch_articles_from_serpapi(search_query, num_articles=num_articles)
-    if not articles:
-        return False
-    valid_articles, embeddings = extract_and_embed_articles(articles)
-    return queue_ingestion_job(valid_articles, embeddings, entity_id) is not None
+def run_ingestion(
+    search_query: str,
+    entity_id: int,
+    num_articles: int = 10,
+    start_date: date | None = None,
+    end_date: date | None = None,
+    start_offset: int = 0,
+) -> bool:
+    config = load_entity_config(entity_id)
+    constrained_query = build_search_query(config, search_query)
+    fetched = fetch_articles_from_serpapi(
+        constrained_query,
+        num_articles=min(100, max(num_articles * 3, 20)),
+        start_date=start_date,
+        end_date=end_date,
+        start_offset=start_offset,
+    )
+    accepted, embeddings, topic_vector = filter_and_embed_articles(fetched, config)
+    _save_topic_embedding(entity_id, topic_vector)
+    logger.info(
+        "Accepted %s of %s results for %s / %s",
+        len(accepted),
+        len(fetched),
+        config.name,
+        config.topic,
+    )
+    return queue_ingestion_job(accepted[:num_articles], embeddings[:num_articles], entity_id) is not None
+
+
+def run_historical_ingestion(
+    search_queries: Sequence[str],
+    entity_id: int,
+    start_date: date,
+    end_date: date | None = None,
+) -> dict[str, int]:
+    """Collect a small, evenly spaced archive sample without exhausting SerpApi."""
+    final_date = min(end_date or date.today(), date.today())
+    windows = sampled_historical_windows(start_date, final_date, max_windows=12)
+    queued_batches = 0
+    searched_windows = 0
+    failed_requests = 0
+    selected_queries = [query.strip() for query in search_queries if query.strip()][:2]
+    combined_query = " OR ".join(selected_queries)
+    for window_start, window_end in windows:
+        searched_windows += 1
+        try:
+            if run_ingestion(
+                combined_query,
+                entity_id,
+                num_articles=8,
+                start_date=window_start,
+                end_date=window_end,
+            ):
+                queued_batches += 1
+        except IngestionError as exc:
+            failed_requests += 1
+            logger.warning(
+                "Skipping failed archive request %s to %s: %s",
+                window_start,
+                window_end,
+                exc,
+            )
+        time.sleep(max(0.0, SERPAPI_REQUEST_DELAY_SECONDS))
+    return {
+        "searched_windows": searched_windows,
+        "queued_batches": queued_batches,
+        "failed_requests": failed_requests,
+    }
 
 
 def run_backfill(entity_id: int, queries: Sequence[str] | None = None) -> None:
-    """Queue a small multi-query historical backfill."""
-    selected_queries = queries or (
-        "Tesla full self-driving 2023",
-        "Tesla FSD delay",
-        "Tesla full self-driving 2024",
-        "Tesla FSD robotaxi 2025",
-        "Tesla full self-driving next year",
-    )
-    for query in selected_queries:
-        run_ingestion(search_query=query, entity_id=entity_id, num_articles=6)
+    for query in queries or ("history", "announcement", "interview", "earnings"):
+        run_ingestion(query, entity_id, num_articles=10)
         time.sleep(2)
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     run_backfill(entity_id=1)
-
