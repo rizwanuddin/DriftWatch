@@ -298,7 +298,6 @@ class NewEntity(BaseModel):
 def reset_all() -> dict[str, str]:
     """Delete dashboard data so the demo can start with a clean subject."""
     with get_conn() as conn:
-        conn.execute("DELETE FROM drift_scores")
         conn.execute("DELETE FROM statements")
         conn.execute("DELETE FROM entities")
         conn.commit()
@@ -335,7 +334,6 @@ def get_entities() -> dict[str, list[dict[str, Any]]]:
 def create_entity(payload: NewEntity) -> dict[str, Any]:
     """Replace the current demo subject with one validated entity."""
     with get_conn() as conn:
-        conn.execute("DELETE FROM drift_scores")
         conn.execute("DELETE FROM statements")
         conn.execute("DELETE FROM entities")
         row = conn.execute(

@@ -455,14 +455,3 @@ def run_historical_ingestion(
         "queued_batches": queued_batches,
         "failed_requests": failed_requests,
     }
-
-
-def run_backfill(entity_id: int, queries: Sequence[str] | None = None) -> None:
-    for query in queries or ("history", "announcement", "interview", "earnings"):
-        run_ingestion(query, entity_id, num_articles=10)
-        time.sleep(2)
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
-    run_backfill(entity_id=1)
