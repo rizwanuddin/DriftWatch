@@ -27,9 +27,10 @@ TheThe result is an interactive timeline that helps users investigate when:
 - Restrict results to approved official domains
 - Apply semantic topic-relevance filtering
 - Generate 384-dimensional sentence embeddings
-- Calculate topic drift and historical narrative shift
-- Classify simple narrative lifecycle stages
-- Display an interactive historical timeline
+- Calculate historical narrative shift, averaged by month
+- Track several subjects side by side, and delete them one at a time
+- Keep rejected articles so filter accuracy can be measured
+- Display an interactive monthly timeline
 - Compare early and current narrative evidence
 -- Export scored results as CSV
 - Run the complete stack with Docker Compose
@@ -44,7 +45,7 @@ The dashboard provides:
 -- Topic and subject configuration
 - Historical date-range selection
 - Public-coverage and official-source modes
-- Topic-drift and narrative-shift scores
+- Topic-match and monthly narrative-shift scores
 - Interactive timeline filtering
 - Earlier-versus-current narrative cards
 - Source links and publication dates
@@ -103,25 +104,23 @@ flowchart TD
     E --> F[Request Google News results through SerpApi]
 
     F --> G{Subject or alias mentioned?}
-    G -->|No| R1[Reject result]
+    G -->|No| R1[Save as rejected]
     G -->|Yes| H{Source allowed?}
 
-    H -->|No| R2[Reject result]
+    H -->|No| R2[Save as rejected]
     H -->|Yes| I[Combine headline and snippet]
 
     I --> J[Generate semantic embedding]
     J --> K[Compare with topic anchor]
 
     K --> L{Relevant enough?}
-    L -->|No| R3[Reject result]
-    L -->|Yes| M[Assign narrative lifecycle stage]
-
-    M --> N[Queue persistence job in Redis]
+    L -->|No| R3[Save as rejected]
+    L -->|Yes| N[Queue persistence job in Redis]
     N --> O[RQ worker receives job]
     O --> P[Store article and vector in PostgreSQL]
 
     P --> Q[Create frozen early baseline]
-    Q --> S[Calculate topic drift and narrative shift]
+    Q --> S[Average narrative shift by month]
     S --> T[Return timeline to dashboard]
 ```
 
@@ -187,7 +186,7 @@ The worker:
 
 ### 6. Scoring
 
-After ingestion, DriftWatch calculates topic drift and narrative shift for every accepted article.
+After ingestion, DriftWatch calculates narrative shift for every accepted article, and PostgreSQL averages it by month for the chart. Articles without a publication date are left out of the monthly averages.
 
 ---
 
@@ -218,17 +217,15 @@ cosine distance = 1 - cosine similarity
 - A smaller distance means the meanings are more similar.
 - A larger distance means the meanings are more different.
 
-### Topic drift
+### Topic relevance
 
-Topic drift compares an article with the user-defined topic anchor.
+Topic relevance compares an article with the user-defined topic anchor.
 
 ```text
-topic drift = distance(article embedding, topic-anchor embedding)
+topic relevance = cosine similarity(article embedding, topic-anchor embedding)
 ```
 
-This helps answer:
-
-> Is this article still semantically related to the topic being tracked?
+Articles scoring below `TOPIC_RELEVANCE_THRESHOLD` are saved to `rejected_articles` instead of the timeline.
 
 ### Narrative baseline
 
@@ -256,7 +253,7 @@ This helps answer:
 
 > How different is the current narrative from the earliest relevant narrative?
 
-Keeping topic drift and narrative shift separate is important. An article may differ substantially from the early narrative while still being highly relevant to the selected topic.
+Keeping topic relevance and narrative shift separate is important. An article may differ substantially from the early narrative while still being highly relevant to the selected topic.
 
 ---
 
@@ -403,7 +400,7 @@ Stored database data is restored
 ```mermaid
 erDiagram
     ENTITIES ||--o{ STATEMENTS : contains
-    ENTITIES ||--o{ DRIFT_SCORES : produces
+    ENTITIES ||--o{ REJECTED_ARTICLES : "filtered out"
 
     ENTITIES {
         int id PK
@@ -412,7 +409,7 @@ erDiagram
         text anchor_text
         text_array aliases
         text_array search_terms
-        text source_scope_scope_scope_scope
+        text source_scope
         text_array official_domains
         date history_start
         date history_end
@@ -429,16 +426,17 @@ erDiagram
         timestamp published_at
         timestamp ingested_at
         float topic_relevance
-        text narrative_stage
     }
 
-    DRIFT_SCORES {
+    REJECTED_ARTICLES {
         int id PK
         int entity_id FK
-        timestamp window_start
-        timestamp window_end
-        float drift_score
-        vector baseline_centroid
+        text title
+        text snippet
+        text source_url
+        timestamp published_at
+        float relevance_score
+        text reject_reason
     }
 ```
 
@@ -462,9 +460,14 @@ DriftWatch/
 │   ├── 002_harden_existing.sql
 │   ├── 003_topic_drift.sql
 │   ├── 004_historical_windows.sql
-│   └── 005_archive_retrieval.sql
+│   ├── 005_archive_retrieval.sql
+│   ├── 006_drop_drift_scores.sql
+│   ├── 007_drop_narrative_stage.sql
+│   └── 008_rejected_articles.sql
 ├── tests/
 │   ├── conftest.py
+│   ├── test_api.py
+│   ├── test_filter.py
 │   ├── test_ingest.py
 │   ├── test_scoring.py
 │   └── test_worker.py
@@ -482,7 +485,7 @@ DriftWatch/
 |---|---|
 | `app/main.py` | FastAPI endpoints, validation, rate limiting and dashboard serving |
 | `app/ingest.py` | Search, historical sampling, filtering and embedding generation |
-| `app/scoring.py` | Baseline creation and vector-distance scoring |
+| `app/scoring.py` | Baseline creation, per-article scores and monthly averages |
 | `app/worker.py` | RQ worker and PostgreSQL persistence |
 | `app/db.py` | PostgreSQL connection-pool configuration |
 | `dashboard.html` | Complete browser dashboard |
@@ -628,12 +631,12 @@ Docker automatically pulls images compatible with the computer’s platform when
 | `GET` | `/` | Serve the dashboard |
 | `GET` | `/health` | Report PostgreSQL and Redis health |
 | `GET` | `/entities` | List tracked entities |
-| `POST` | `/entities` | Create the active tracked entity |
+| `POST` | `/entities` | Add a tracked entity |
+| `DELETE` | `/entities/{entity_id}` | Delete one entity and its articles |
 | `POST` | `/trigger-ingest/{entity_id}` | Start article ingestion |
-| `GET` | `/drift/{entity_id}` | Return the scored timeline |
+| `GET` | `/drift/{entity_id}` | Return scored articles and monthly averages |
 | `GET` | `/baseline/{entity_id}` | Return representative baseline evidence |
 | `GET` | `/export/{entity_id}` | Export the timeline as CSV |
-| `POST` | `/reset` | Clear the current dashboard data |
 | `GET` | `/docs` | Open interactive FastAPI documentation |
 
 ### Example entity request
@@ -651,7 +654,7 @@ Docker automatically pulls images compatible with the computer’s platform when
     "Netflix advertising",
     "Netflix ad-supported tier"
   ],
-  "source_scopescope_scope_scope_scope_scope_scope_scope_scope_SCOPE": "coverage",
+  "source_scope": "coverage",
   "official_domains": [],
   "history_start": "2020-01-01",
   "history_end": "2024-12-31"
@@ -707,6 +710,14 @@ On a brand-new PostgreSQL volume, SQL files in `migrations/` are executed automa
 
 Docker’s PostgreSQL initialization directory only runs when the database volume is first created. Adding a new migration does not automatically apply it to an existing volume.
 
+Apply new migrations to an existing database by hand, from the folder that holds `docker-compose.yml`:
+
+```bash
+for f in migrations/006*.sql migrations/007*.sql migrations/008*.sql; do
+  docker compose exec -T db psql -U driftwatch -d driftwatch < "$f"
+done
+```
+
 For production deployments, migrations should be executed as a dedicated deployment step using a migration tool such as Alembic.
 
 ---
@@ -733,7 +744,7 @@ python -m pip install -r requirements-dev.txt
 pytest
 ```
 
-The test suite covers core ingestion, scoring and worker behavior.
+The test suite covers ingestion, filtering, scoring, the subject endpoints and worker behavior.
 
 ---
 
@@ -801,11 +812,9 @@ The application supports pooled PostgreSQL connection URLs and uses a bounded co
 
 - Search engine archives are not exhaustive.
 - Semantic distance measures language similarity, not factual truth.
-- Lifecycle-stage classification is rule-based and may miss nuance.
 - Relevance thresholds may require tuning for different topics.
 - The quality of the early baseline depends on the earliest accepted evidence.
 - Search and embedding work currently happen before persistence jobs are queued.
-- The current demo maintains one active subject and replaces the previous subject.
 - Production use would require authentication and user isolation.
 - Automatic production migration management is not yet implemented.
 
@@ -823,7 +832,6 @@ The application supports pooled PostgreSQL connection URLs and uses a bounded co
 - Add topic-specific relevance calibration
 - Build a labelled evaluation dataset
 - Add approximate pgvector indexes for larger datasets
-- Improve lifecycle classification with a trained model
 - Add direct official-statement and filing integrations
 - Compare multiple organizations on the same timeline
 
