@@ -8,6 +8,8 @@ import logging
 import os
 import time
 from collections import defaultdict
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Any, Callable, Literal
@@ -21,10 +23,11 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from psycopg_pool import PoolTimeout
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.db import get_conn
+from app.db import get_conn, pool
 from app.scoring import (
     get_representative_statement,
     invalidate_centroid_cache,
+    monthly_shift,
     score_all_statements,
 )
 
@@ -34,12 +37,21 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="DriftWatch", version="1.0.0")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Run code before the first request (above yield) and at shutdown (below it)."""
+    warn_about_direct_database_host()
+    yield
+    pool.close()
+
+
+app = FastAPI(title="DriftWatch", version="1.0.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in os.getenv("CORS_ORIGINS", "*").split(",")],
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type"],
 )
 
@@ -197,7 +209,6 @@ def rate_limit(limit: int, window_seconds: int) -> Callable[[Request], None]:
     return dependency
 
 
-@app.on_event("startup")
 def warn_about_direct_database_host() -> None:
     """Warn when a Supabase direct host may be unreachable from IPv4-only cloud services."""
     database_url = os.getenv("DATABASE_URL", "")
@@ -294,17 +305,6 @@ class NewEntity(BaseModel):
         return self
 
 
-@app.post("/reset", dependencies=[Depends(rate_limit(limit=10, window_seconds=60))])
-def reset_all() -> dict[str, str]:
-    """Delete dashboard data so the demo can start with a clean subject."""
-    with get_conn() as conn:
-        conn.execute("DELETE FROM statements")
-        conn.execute("DELETE FROM entities")
-        conn.commit()
-    invalidate_centroid_cache()
-    return {"status": "cleared"}
-
-
 @app.get("/entities")
 def get_entities() -> dict[str, list[dict[str, Any]]]:
     """List available entities."""
@@ -332,10 +332,8 @@ def get_entities() -> dict[str, list[dict[str, Any]]]:
     dependencies=[Depends(rate_limit(limit=5, window_seconds=60))],
 )
 def create_entity(payload: NewEntity) -> dict[str, Any]:
-    """Replace the current demo subject with one validated entity."""
+    """Add one validated subject. Existing subjects are left alone."""
     with get_conn() as conn:
-        conn.execute("DELETE FROM statements")
-        conn.execute("DELETE FROM entities")
         row = conn.execute(
             """
             INSERT INTO entities
@@ -360,8 +358,24 @@ def create_entity(payload: NewEntity) -> dict[str, Any]:
         if row is None:
             raise RuntimeError("PostgreSQL did not return the new entity id")
         conn.commit()
-    invalidate_centroid_cache()
     return {"id": row[0], "name": payload.name, "topic": payload.topic}
+
+
+@app.delete(
+    "/entities/{entity_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(rate_limit(limit=10, window_seconds=60))],
+)
+def delete_entity(entity_id: EntityId) -> None:
+    """Delete one subject. Its articles go too, through ON DELETE CASCADE."""
+    with get_conn() as conn:
+        deleted = conn.execute(
+            "DELETE FROM entities WHERE id = %s RETURNING id", (entity_id,)
+        ).fetchone()
+        conn.commit()
+    if deleted is None:
+        raise HTTPException(status_code=404, detail=f"Entity {entity_id} not found")
+    invalidate_centroid_cache(entity_id)
 
 
 def _entity_exists(entity_id: int) -> bool:
@@ -371,7 +385,7 @@ def _entity_exists(entity_id: int) -> bool:
 
 @app.get("/drift/{entity_id}")
 def get_drift(entity_id: EntityId) -> dict[str, Any]:
-    """Return the chronologically ordered drift timeline."""
+    """Return every article plus monthly averages for the chart."""
     if not _entity_exists(entity_id):
         raise HTTPException(status_code=404, detail=f"Entity {entity_id} not found")
     results = score_all_statements(entity_id)
@@ -383,15 +397,17 @@ def get_drift(entity_id: EntityId) -> dict[str, Any]:
                 "text": row[1],
                 "published_at": row[2],
                 "url": row[3],
-                "drift_score": row[4],
-                "ingested_at": row[5],
-                "narrative_shift": row[6],
-                "relevance_score": row[7],
-                "title": row[8],
-                "source_name": row[9],
-                "narrative_stage": row[10],
+                "ingested_at": row[4],
+                "narrative_shift": row[5],
+                "relevance_score": row[6],
+                "title": row[7],
+                "source_name": row[8],
             }
             for row in results
+        ],
+        "monthly": [
+            {"month": row[0], "average_shift": row[1], "article_count": row[2]}
+            for row in monthly_shift(entity_id)
         ],
     }
 
@@ -416,8 +432,8 @@ def export_csv(entity_id: EntityId) -> StreamingResponse:
     output = io.StringIO(newline="")
     writer = csv.writer(output)
     writer.writerow([
-        "id", "text", "published_at", "url", "topic_drift", "ingested_at",
-        "narrative_shift", "relevance_score", "title", "source_name", "narrative_stage",
+        "id", "text", "published_at", "url", "ingested_at",
+        "narrative_shift", "relevance_score", "title", "source_name",
     ])
     writer.writerows(results)
     response = StreamingResponse(iter([output.getvalue()]), media_type="text/csv; charset=utf-8")
