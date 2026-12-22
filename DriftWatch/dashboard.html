@@ -693,7 +693,7 @@
           </article>
 
           <aside class="panel gauge-panel">
-            <div class="panel-kicker"><span>Topic drift <span class="info-dot" title="Distance from the topic you explicitly chose">i</span></span></div>
+            <div class="panel-kicker"><span>Narrative shift <span class="info-dot" title="How far the latest month's coverage is from the earliest coverage">i</span></span></div>
             <div class="gauge">
               <svg viewBox="0 0 140 140" aria-hidden="true">
                 <defs><linearGradient id="gaugeGradient"><stop offset="0%" stop-color="#713bff"/><stop offset="55%" stop-color="#ef3f8f"/><stop offset="82%" stop-color="#ff9c26"/><stop offset="100%" stop-color="#79c91b"/></linearGradient></defs>
@@ -708,14 +708,14 @@
 
         <section class="metrics-grid" aria-label="Summary metrics">
           <article class="panel metric-card violet">
-            <div class="metric-head"><span>Topic drift</span><span class="metric-icon">⌁</span></div>
-            <div id="metricDrift" class="metric-value">0</div>
-            <div id="metricDriftCaption" class="metric-caption">Latest reading</div>
+            <div class="metric-head"><span>Average topic match</span><span class="metric-icon">⌁</span></div>
+            <div id="metricMatch" class="metric-value">0%</div>
+            <div class="metric-caption">How closely articles fit your topic</div>
           </article>
           <article class="panel metric-card blue">
-            <div class="metric-head"><span>Narrative shift</span><span class="metric-icon">↗</span></div>
-            <div id="metricVelocity" class="metric-value">0</div>
-            <div id="metricVelocityCaption" class="metric-caption">Versus earliest relevant coverage</div>
+            <div class="metric-head"><span>Biggest shift</span><span class="metric-icon">↗</span></div>
+            <div id="metricPeak" class="metric-value">0</div>
+            <div id="metricPeakCaption" class="metric-caption">Highest monthly average</div>
           </article>
           <article class="panel metric-card cyan">
             <div class="metric-head"><span>Relevant coverage</span><span class="metric-icon">▤</span></div>
@@ -727,14 +727,15 @@
         <section class="analytics-grid">
           <article id="timeline" class="panel chart-panel">
             <div class="panel-header">
-              <div><h2 class="panel-title">Topic &amp; narrative timeline <span class="info-dot" title="Topic drift measures distance from your topic; narrative shift compares with the earliest relevant coverage">i</span></h2><p class="panel-subtitle">Only articles that mention the subject and pass the topic relevance gate appear here.</p></div>
+              <div><h2 class="panel-title">Narrative shift by month <span class="info-dot" title="Each point averages one month of articles. Higher means further from the earliest coverage.">i</span></h2><p class="panel-subtitle">Only articles that mention the subject and pass the topic relevance gate appear here.</p></div>
               <div class="chart-actions">
                 <select id="entitySelect" class="range-select" aria-label="Choose subject"></select>
+                <button id="deleteSubjectButton" class="range-select" type="button">Delete subject</button>
                 <select id="rangeSelect" class="range-select" aria-label="Choose time range"><option value="180">180 days</option><option value="365">1 year</option><option value="730">2 years</option><option value="all" selected>All time</option></select>
               </div>
             </div>
             <div class="chart-wrap"><canvas id="driftChart"></canvas><div id="chartEmpty" class="chart-empty" hidden>No scored coverage is available yet.</div></div>
-            <div class="timeline-control"><span>◀</span><input id="timelineSlider" type="range" min="0" max="0" value="0" aria-label="Inspect a point on the timeline"><span id="timelineDate" class="timeline-date">No data</span></div>
+            <div class="timeline-control"><span>◀</span><input id="timelineSlider" type="range" min="0" max="0" value="0" aria-label="Inspect a month on the timeline"><span id="timelineDate" class="timeline-date">No data</span></div>
           </article>
 
           <aside id="themes" class="panel themes-panel">
@@ -794,7 +795,7 @@
     const FETCH_TIMEOUT = 20000;
     const INGEST_TIMEOUT = 600000;
     const STOP_WORDS = new Set('about after again against also among around because been before being between both could does doing during each from further have having into itself just more most other over same should some such than that their theirs them themselves then there these they this those through under until very what when where which while who whom will with would your yours company public says said news report reports coverage article recent latest today year years month months week weeks new now its our out how why can may across according'.split(' '));
-    const state = { entities: [], entityId: null, entityName: '', entityTopic: '', sourceScope: 'coverage', rows: [], filteredRows: [], chart: null, query: '' };
+    const state = { entities: [], entityId: null, entityName: '', entityTopic: '', sourceScope: 'coverage', rows: [], months: [], visibleMonths: [], chart: null, query: '' };
 
     const $ = id => document.getElementById(id);
 
@@ -814,6 +815,7 @@
           const detail = data?.detail || data?.error || text.slice(0, 180) || response.statusText;
           throw new ApiError(`${response.status}: ${typeof detail === 'string' ? detail : 'Request failed'}`, response.status);
         }
+        if (response.status === 204) return null;
         if (data === null) throw new ApiError('The server returned an invalid response.', response.status);
         return data;
       } catch (error) {
@@ -916,6 +918,18 @@
       return ranged.length ? ranged : [...rows];
     }
 
+    function monthLabel(month) {
+      return new Date(`${month}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+    }
+
+    function monthsInRange(months) {
+      const range = $('rangeSelect').value;
+      if (range === 'all') return [...months];
+      const cutoff = new Date(Date.now() - Number(range) * 86400000).toISOString().slice(0, 7);
+      const ranged = months.filter(item => item.month.slice(0, 7) >= cutoff);
+      return ranged.length ? ranged : [...months];
+    }
+
     function matchingRows(rows) {
       const query = state.query.trim().toLowerCase();
       if (!query) return rows;
@@ -927,22 +941,21 @@
       $('refreshButton').textContent = loading ? '…' : '↻';
     }
 
-    function renderMetrics(rows) {
-      const current = rows.at(-1);
-      const index = current ? scoreIndex(current.drift_score) : 0;
-      const narrativeShift = current ? scoreIndex(current.narrative_shift) : 0;
-      const status = statusFor(index);
+    function renderMetrics(rows, months) {
+      const latest = months.at(-1);
+      const index = latest ? scoreIndex(latest.average_shift) : 0;
+      const label = latest ? statusFor(index).label : 'No data';
+      const peak = months.reduce((best, item) => (!best || item.average_shift > best.average_shift ? item : best), null);
 
-      $('metricDrift').textContent = String(index);
-      $('metricDriftCaption').innerHTML = `<strong>${escapeText(status.label)}</strong> · latest reading`;
-      $('metricVelocity').textContent = String(narrativeShift);
-      $('metricVelocityCaption').textContent = 'Distance from the earliest relevant coverage';
+      $('metricMatch').textContent = `${Math.round(mean(rows.map(row => Number(row.relevance_score) || 0)) * 100)}%`;
+      $('metricPeak').textContent = String(peak ? scoreIndex(peak.average_shift) : 0);
+      $('metricPeakCaption').textContent = peak ? `Monthly average, ${monthLabel(peak.month)}` : 'Highest monthly average';
       $('metricCoverage').textContent = String(rows.length);
       $('metricCoverageCaption').textContent = `${new Set(rows.map(row => domainName(row.url))).size} publishers represented`;
 
       $('gaugeNumber').textContent = String(index);
-      $('gaugeLabel').textContent = status.label;
-      $('gaugeNote').textContent = index < 25 ? 'The latest article is tightly aligned with your topic.' : index < 55 ? 'The latest article is related, but explores a wider angle.' : 'The latest accepted article is near the relevance boundary.';
+      $('gaugeLabel').textContent = label;
+      $('gaugeNote').textContent = latest ? `${monthLabel(latest.month)} compared with the earliest coverage.` : 'Add coverage to establish a baseline.';
       $('gaugeArc').style.strokeDashoffset = String(339.3 * (1 - index / 100));
     }
 
@@ -962,8 +975,7 @@
       const earlier = rows[0];
       const current = rows.at(-1);
       const fill = (prefix, row) => {
-        const stage = row?.narrative_stage && row.narrative_stage !== 'neutral' ? ` · ${row.narrative_stage}` : '';
-        $(`${prefix}Date`).textContent = row ? `${shortDate(row)}${stage}` : '—';
+        $(`${prefix}Date`).textContent = row ? shortDate(row) : '—';
         $(`${prefix}Text`).textContent = row ? truncate(row.text, 260) : 'Waiting for coverage.';
         $(`${prefix}Tags`).innerHTML = row ? tagsFor(row.text).map(tag => `<span class="tag">${escapeText(tag)}</span>`).join('') : '';
         const link = $(`${prefix}Link`);
@@ -984,46 +996,43 @@
         return `<a class="article-card" href="${escapeText(row.url || '#')}" target="_blank" rel="noopener noreferrer">
           <div class="article-meta"><span class="publisher"><span class="publisher-mark">${escapeText(publisher.slice(0, 2).toUpperCase())}</span>${escapeText(publisher)}</span><span>${escapeText(relativeDate(row))}</span></div>
           <div class="article-title">${escapeText(truncate(row.text, 120))}</div>
-          <span class="impact-chip ${impact.className}">${relevance}% topic match · ${escapeText(row.narrative_stage || 'neutral')}</span>
+          <span class="impact-chip ${impact.className}">${relevance}% topic match</span>
         </a>`;
       }).join('') : '<p class="panel-subtitle">No coverage matches this search.</p>';
     }
 
-    function renderChart(rows) {
+    function renderChart(months) {
       if (state.chart) { state.chart.destroy(); state.chart = null; }
       const canvas = $('driftChart');
-      $('chartEmpty').hidden = rows.length > 0;
-      canvas.hidden = rows.length === 0;
-      $('timelineSlider').max = String(Math.max(0, rows.length - 1));
-      $('timelineSlider').value = String(Math.max(0, rows.length - 1));
-      $('timelineDate').textContent = rows.length ? shortDate(rows.at(-1)) : 'No data';
-      if (!rows.length || typeof Chart === 'undefined') return;
+      const last = Math.max(0, months.length - 1);
+      $('chartEmpty').hidden = months.length > 0;
+      canvas.hidden = months.length === 0;
+      $('timelineSlider').max = String(last);
+      $('timelineSlider').value = String(last);
+      $('timelineDate').textContent = months.length ? monthLabel(months[last].month) : 'No data';
+      if (!months.length || typeof Chart === 'undefined') return;
 
       const context = canvas.getContext('2d');
       const area = context.createLinearGradient(0, 0, 0, 310);
       area.addColorStop(0, 'rgba(113,59,255,.30)');
       area.addColorStop(0.7, 'rgba(23,108,255,.06)');
       area.addColorStop(1, 'rgba(23,108,255,0)');
-      const scores = rows.map(row => clampScore(row.drift_score));
-      const shifts = rows.map(row => clampScore(row.narrative_shift));
 
       state.chart = new Chart(context, {
         type: 'line',
         data: {
-          labels: rows.map(row => shortDate(row)),
+          labels: months.map(item => monthLabel(item.month)),
           datasets: [
-            { label: 'Topic drift', data: scores, borderColor: '#713bff', backgroundColor: area, fill: true, tension: .34, borderWidth: 3, pointRadius: scores.map((_, index) => index >= scores.length - 4 ? 5 : 2.5), pointHoverRadius: 7, pointBackgroundColor: '#ffffff', pointBorderColor: '#713bff', pointBorderWidth: 2 },
-            { label: 'Narrative shift', data: shifts, borderColor: '#ef3f8f', borderDash: [6, 5], borderWidth: 2, pointRadius: 2, fill: false, tension: .3 }
+            { label: 'Average narrative shift', data: months.map(item => clampScore(item.average_shift)), borderColor: '#713bff', backgroundColor: area, fill: true, tension: .3, borderWidth: 3, pointRadius: 4, pointHoverRadius: 7, pointBackgroundColor: '#ffffff', pointBorderColor: '#713bff', pointBorderWidth: 2 }
           ]
         },
         options: {
           responsive: true,
           maintainAspectRatio: false,
           interaction: { intersect: false, mode: 'index' },
-          onClick: (_, elements) => { const row = elements.length ? rows[elements[0].index] : null; if (row?.url) window.open(row.url, '_blank', 'noopener,noreferrer'); },
           plugins: {
-            legend: { align: 'start', labels: { color: '#716d8d', usePointStyle: true, boxWidth: 7, padding: 18, font: { family: 'DM Sans', size: 11, weight: '600' } } },
-            tooltip: { backgroundColor: '#211a4f', padding: 12, cornerRadius: 10, titleFont: { family: 'Manrope', weight: '700' }, bodyFont: { family: 'DM Sans' }, callbacks: { label: context => `${context.dataset.label}: ${Number(context.raw).toFixed(3)}`, afterLabel: context => truncate(rows[context.dataIndex].text, 90) } }
+            legend: { display: false },
+            tooltip: { displayColors: false, backgroundColor: '#211a4f', padding: 12, cornerRadius: 10, titleFont: { family: 'Manrope', weight: '700' }, bodyFont: { family: 'DM Sans' }, callbacks: { label: context => `Average shift: ${Number(context.raw).toFixed(3)}`, afterLabel: context => { const count = months[context.dataIndex].article_count; return `${count} ${count === 1 ? 'article' : 'articles'}`; } } }
           },
           scales: {
             x: { grid: { display: false }, border: { display: false }, ticks: { color: '#908ba9', maxTicksLimit: 8, font: { family: 'DM Sans', size: 10 } } },
@@ -1036,12 +1045,12 @@
     function render() {
       const ranged = filteredByRange(state.rows);
       const visible = matchingRows(ranged);
-      state.filteredRows = visible;
-      renderMetrics(ranged);
+      state.visibleMonths = monthsInRange(state.months);
+      renderMetrics(ranged, state.visibleMonths);
       renderThemes(visible);
       renderNarrative(ranged);
       renderCoverage(visible);
-      renderChart(visible);
+      renderChart(state.visibleMonths);
 
       const first = state.rows[0];
       $('trackingSince').textContent = first ? `Tracked since ${shortDate(first)}` : 'Waiting for coverage';
@@ -1063,8 +1072,9 @@
       try {
         const result = await api(`/drift/${state.entityId}`);
         state.rows = (Array.isArray(result.timeline) ? result.timeline : [])
-          .filter(row => row && Number.isFinite(Number(row.drift_score)))
+          .filter(row => row && Number.isFinite(Number(row.narrative_shift)))
           .sort((a, b) => (validDate(a)?.getTime() || 0) - (validDate(b)?.getTime() || 0));
+        state.months = Array.isArray(result.monthly) ? result.monthly : [];
         $('emptyState').hidden = true;
         $('dashboard').hidden = false;
         render();
@@ -1078,10 +1088,11 @@
       const result = await api('/entities');
       state.entities = Array.isArray(result.entities) ? result.entities : [];
       const select = $('entitySelect');
-      select.innerHTML = state.entities.map(entity => `<option value="${Number(entity.id)}">${escapeText(entity.name)}</option>`).join('');
+      select.innerHTML = state.entities.map(entity => `<option value="${Number(entity.id)}">${escapeText(entity.name)}${entity.topic ? ` · ${escapeText(entity.topic)}` : ''}</option>`).join('');
       if (!state.entities.length) {
         state.entityId = null;
         state.rows = [];
+        state.months = [];
         $('dashboard').hidden = true;
         $('emptyState').hidden = false;
         return;
@@ -1098,6 +1109,20 @@
         await new Promise(resolve => setTimeout(resolve, 2000));
       }
       return false;
+    }
+
+    async function deleteSubject() {
+      if (!state.entityId) return;
+      if (!window.confirm(`Delete "${state.entityName}" and all of its articles? This cannot be undone.`)) return;
+      const button = $('deleteSubjectButton');
+      button.disabled = true;
+      try {
+        await api(`/entities/${state.entityId}`, { method: 'DELETE' });
+        toast(`${state.entityName} was deleted.`, 'success');
+        await loadEntities();
+      } catch (error) {
+        toast(`Could not delete the subject: ${error.message}`, 'error');
+      } finally { button.disabled = false; }
     }
 
     function openSubjectModal() {
@@ -1184,14 +1209,15 @@
     $('subjectModal').addEventListener('click', event => { if (event.target === $('subjectModal')) closeSubjectModal(); });
     document.addEventListener('keydown', event => { if (event.key === 'Escape') closeSubjectModal(); });
     $('entitySelect').addEventListener('change', event => loadEntity(event.target.value));
+    $('deleteSubjectButton').addEventListener('click', deleteSubject);
     $('rangeSelect').addEventListener('change', render);
     $('refreshButton').addEventListener('click', () => loadEntity(state.entityId));
     $('globalSearch').addEventListener('input', event => { state.query = event.target.value; render(); });
     $('timelineSlider').addEventListener('input', event => {
       const index = Number(event.target.value);
-      const row = state.filteredRows[index];
-      $('timelineDate').textContent = row ? shortDate(row) : 'No data';
-      if (state.chart && row) {
+      const item = state.visibleMonths[index];
+      $('timelineDate').textContent = item ? monthLabel(item.month) : 'No data';
+      if (state.chart && item) {
         state.chart.setActiveElements([{ datasetIndex: 0, index }]);
         state.chart.tooltip.setActiveElements([{ datasetIndex: 0, index }], { x: 0, y: 0 });
         state.chart.update();

@@ -1,4 +1,4 @@
-"""Topic relevance and fixed-baseline narrative-shift scoring."""
+"""Fixed-baseline narrative-shift scoring, per article and per month."""
 
 from __future__ import annotations
 
@@ -69,11 +69,10 @@ def _topic_embedding(entity_id: int) -> Any | None:
 
 
 def score_all_statements(entity_id: int) -> list[tuple[Any, ...]]:
-    """Return relevant articles with topic distance and narrative shift."""
+    """Return relevant articles with their distance from the early baseline."""
     _validate_entity_id(entity_id)
-    topic = _topic_embedding(entity_id)
     baseline = compute_centroid(entity_id)
-    if topic is None or baseline is None:
+    if baseline is None:
         return []
     with get_conn() as conn:
         rows = conn.execute(
@@ -82,20 +81,47 @@ def score_all_statements(entity_id: int) -> list[tuple[Any, ...]]:
                    raw_text,
                    published_at,
                    source_url,
-                   embedding <=> %s::vector AS topic_drift,
                    ingested_at,
                    embedding <=> %s::vector AS narrative_shift,
                    relevance_score,
                    title,
-                   source_name,
-                   narrative_stage
+                   source_name
             FROM statements
             WHERE entity_id = %s
               AND embedding IS NOT NULL
               AND relevance_score IS NOT NULL
             ORDER BY COALESCE(published_at, ingested_at) ASC, id ASC
             """,
-            (topic, baseline, entity_id),
+            (baseline, entity_id),
+        ).fetchall()
+    return list(rows)
+
+
+def monthly_shift(entity_id: int) -> list[tuple[Any, ...]]:
+    """Return (month, average narrative shift, article count), oldest month first.
+
+    Undated articles are left out: placing them in the month they were
+    downloaded would invent a data point.
+    """
+    _validate_entity_id(entity_id)
+    baseline = compute_centroid(entity_id)
+    if baseline is None:
+        return []
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT date_trunc('month', published_at AT TIME ZONE 'UTC')::date AS month,
+                   AVG(embedding <=> %s::vector) AS average_shift,
+                   COUNT(*) AS article_count
+            FROM statements
+            WHERE entity_id = %s
+              AND embedding IS NOT NULL
+              AND relevance_score IS NOT NULL
+              AND published_at IS NOT NULL
+            GROUP BY month
+            ORDER BY month
+            """,
+            (baseline, entity_id),
         ).fetchall()
     return list(rows)
 

@@ -135,11 +135,6 @@ def store_embeddings(
                     else str(source or "").strip()
                 ) or None
                 relevance_score = float(article.get("_relevance_score", 0.0))
-                narrative_stage = str(article.get("_narrative_stage") or "neutral")
-                if narrative_stage not in {
-                    "promised", "delayed", "delivered", "opposed", "adopted", "neutral"
-                }:
-                    narrative_stage = "neutral"
                 raw_text = " ".join(part for part in (title, snippet) if part)
                 if not raw_text:
                     logger.warning("Skipping article with no usable text")
@@ -153,15 +148,14 @@ def store_embeddings(
                     """
                     INSERT INTO statements
                         (entity_id, source_url, raw_text, embedding, published_at,
-                         title, snippet, source_name, relevance_score, narrative_stage)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                         title, snippet, source_name, relevance_score)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT DO NOTHING
                     RETURNING id
                     """,
                     (
                         entity_id, source_url, raw_text, vector, published_at,
                         title or None, snippet or None, source_name, relevance_score,
-                        narrative_stage,
                     ),
                 )
                 if cursor.fetchone() is not None:

@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from typing import Any, Mapping, Sequence
 from urllib.parse import urlparse
 
+import psycopg
 import redis
 import requests
 from dotenv import load_dotenv
@@ -20,7 +21,7 @@ from rq import Queue, Retry
 from sentence_transformers import SentenceTransformer
 
 from app.db import get_conn
-from app.worker import store_embeddings
+from app.worker import parse_serpapi_date, store_embeddings
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -276,63 +277,43 @@ def _official_source(article: Mapping[str, Any], domains: Sequence[str]) -> bool
     return any(host == domain or host.endswith(f".{domain}") for domain in domains)
 
 
-def _article_text(article: Mapping[str, Any]) -> str:
+def _source_name(article: Mapping[str, Any]) -> str | None:
     source = article.get("source")
-    source_name = source.get("name", "") if isinstance(source, Mapping) else source or ""
+    name = source.get("name") if isinstance(source, Mapping) else source
+    return str(name or "").strip() or None
+
+
+def _article_text(article: Mapping[str, Any]) -> str:
     return " ".join(
         str(value).strip()
-        for value in (article.get("title"), article.get("snippet"), source_name)
+        for value in (article.get("title"), article.get("snippet"), _source_name(article))
         if value and str(value).strip()
     )
 
 
-def classify_narrative_stage(text: str) -> str:
-    """Identify promise, delay, and delivery language without conflating it with topic similarity."""
-    normalized = _normalized(text)
-    patterns = {
-        "delayed": (
-            r"\bdelay(?:ed|s)?\b", r"\bpostpon(?:e|ed|ement)\b", r"\bpushed back\b",
-            r"\bnot ready\b", r"\bslip(?:ped|s)?\b", r"\blonger than expected\b",
-        ),
-        "delivered": (
-            r"\bavailable (?:now|today)\b", r"\brelease(?:d|s)?\b", r"\bship(?:ped|s)?\b",
-            r"\brolling out now\b", r"\blaunch(?:ed|es)?\b", r"\bhas arrived\b",
-        ),
-        "opposed": (
-            r"\bno ads?\b", r"\bad free\b", r"\bwithout ads?\b",
-            r"\bwill not (?:have|add|run|show) ads?\b", r"\bno plans? (?:for|on|to add) advertising\b",
-            r"\bagainst (?:the )?(?:idea of )?advertising\b",
-        ),
-        "adopted": (
-            r"\bad supported\b", r"\bwith ads?\b", r"\bads? tier\b",
-            r"\badvertising plan\b", r"\bintroduc(?:e|ed|ing) ads?\b",
-        ),
-        "promised": (
-            r"\bwill (?:be|become|gain|bring|come|launch|arrive|support|deliver)\b",
-            r"\bcoming (?:soon|later|in)\b", r"\bplans? to\b", r"\bexpected to\b",
-            r"\bin the months to come\b", r"\bnext year\b",
-        ),
-    }
-    for stage in ("delayed", "opposed", "delivered", "adopted", "promised"):
-        if any(re.search(pattern, normalized) for pattern in patterns[stage]):
-            return stage
-    return "neutral"
-
-
 def filter_and_embed_articles(
     articles: Sequence[Mapping[str, Any]], config: EntityConfig
-) -> tuple[list[dict[str, Any]], list[list[float]], list[float]]:
-    """Apply entity/domain gates, then semantic topic relevance."""
+) -> tuple[list[dict[str, Any]], list[list[float]], list[float], list[dict[str, Any]]]:
+    """Return accepted articles, their vectors, the topic vector, and rejected articles.
+
+    Each rejected article carries a ``_reject_reason``. Articles stopped by the
+    subject or domain check are never embedded, so they have no relevance score.
+    """
     candidates: list[dict[str, Any]] = []
+    rejected: list[dict[str, Any]] = []
     texts: list[str] = []
     for source_article in articles:
-        if not isinstance(source_article, Mapping) or not entity_mentioned(source_article, config):
+        if not isinstance(source_article, Mapping):
+            continue
+        if not entity_mentioned(source_article, config):
+            rejected.append({**source_article, "_reject_reason": "no_subject_mention"})
             continue
         if (
             config.source_scope == "official"
             and config.official_domains
             and not _official_source(source_article, config.official_domains)
         ):
+            rejected.append({**source_article, "_reject_reason": "not_official_source"})
             continue
         text = _article_text(source_article)
         if text:
@@ -351,12 +332,14 @@ def filter_and_embed_articles(
     vectors: list[list[float]] = []
     for article, vector in zip(candidates, encoded[1:], strict=True):
         score = float(vector @ encoded[0])
+        article["_relevance_score"] = score
         if score >= TOPIC_RELEVANCE_THRESHOLD:
-            article["_relevance_score"] = score
-            article["_narrative_stage"] = classify_narrative_stage(_article_text(article))
             accepted.append(article)
             vectors.append([float(value) for value in vector.tolist()])
-    return accepted, vectors, topic_vector
+        else:
+            article["_reject_reason"] = "low_relevance"
+            rejected.append(article)
+    return accepted, vectors, topic_vector, rejected
 
 
 def _save_topic_embedding(entity_id: int, topic_vector: Sequence[float]) -> None:
@@ -365,6 +348,43 @@ def _save_topic_embedding(entity_id: int, topic_vector: Sequence[float]) -> None
             "UPDATE entities SET topic_embedding = %s WHERE id = %s",
             (list(topic_vector), entity_id),
         )
+
+
+def save_rejected_articles(articles: Sequence[Mapping[str, Any]], entity_id: int) -> None:
+    """Keep filtered-out articles so the filter's accuracy can be measured later.
+
+    This is evaluation data, not something the dashboard needs, so a database
+    problem here is logged and never stops the ingestion.
+    """
+    rows = [
+        (
+            entity_id,
+            str(article.get("title") or "").strip() or None,
+            str(article.get("snippet") or "").strip() or None,
+            _source_name(article),
+            str(article.get("link") or "").strip() or None,
+            parse_serpapi_date(article.get("date")),
+            article.get("_relevance_score"),
+            article["_reject_reason"],
+        )
+        for article in articles
+    ]
+    if not rows:
+        return
+    try:
+        with get_conn() as conn, conn.cursor() as cursor:
+            cursor.executemany(
+                """
+                INSERT INTO rejected_articles
+                    (entity_id, title, snippet, source_name, source_url,
+                     published_at, relevance_score, reject_reason)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT DO NOTHING
+                """,
+                rows,
+            )
+    except psycopg.Error:
+        logger.warning("Could not save rejected articles; was migration 008 applied?", exc_info=True)
 
 
 def queue_ingestion_job(
@@ -404,8 +424,9 @@ def run_ingestion(
         end_date=end_date,
         start_offset=start_offset,
     )
-    accepted, embeddings, topic_vector = filter_and_embed_articles(fetched, config)
+    accepted, embeddings, topic_vector, rejected = filter_and_embed_articles(fetched, config)
     _save_topic_embedding(entity_id, topic_vector)
+    save_rejected_articles(rejected, entity_id)
     logger.info(
         "Accepted %s of %s results for %s / %s",
         len(accepted),
@@ -455,14 +476,3 @@ def run_historical_ingestion(
         "queued_batches": queued_batches,
         "failed_requests": failed_requests,
     }
-
-
-def run_backfill(entity_id: int, queries: Sequence[str] | None = None) -> None:
-    for query in queries or ("history", "announcement", "interview", "earnings"):
-        run_ingestion(query, entity_id, num_articles=10)
-        time.sleep(2)
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
-    run_backfill(entity_id=1)
