@@ -50,7 +50,7 @@ services:
     environment:
       DATABASE_URL: postgresql://driftwatch:driftwatch-local-only@db:5432/driftwatch
       REDIS_URL: redis://redis:6379/0
-      PORT: ""
+      PORT: "8001"
     depends_on:
       db:
         condition: service_healthy
