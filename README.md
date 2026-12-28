@@ -1,14 +1,16 @@
 # DriftWatch
 
+[![CI](https://github.com/rizwanuddin/DriftWatch/actions/workflows/ci.yml/badge.svg)](https://github.com/rizwanuddin/DriftWatch/actions/workflows/ci.yml)
+
 **Semantic narrative-drift detection across historical news coverage**
 
 DriftWatch tracks how the public narrative around a company, person, product, or organization changes over time.
 
 A user defines a subject and topic—for example, **Netflix** and **advertising strategy**. DriftWatch retrieves historical news coverage, filters unrelated results, converts accepted text into semantic embeddings, and compares newer coverage with an early narrative baseline.
 
-TheThe result is an interactive timeline that helps users investigate when:
+The result is an interactive timeline that helps users investigate when:
 
--- Is the coverage still relevant to the original topic?
+- Is the coverage still relevant to the original topic?
 - How different is the current narrative from the early narrative?
 - When did major narrative changes appear?
 - Which articles provide evidence for those changes?
@@ -306,6 +308,7 @@ Keeping topic relevance and narrative shift separate is important. An article ma
 | Docker volumes | Persist PostgreSQL and Redis data |
 | Health checks | Verify service readiness |
 | Environment variables | Keep configuration outside source code |
+| GitHub Actions | Runs the test suite on every push |
 
 ---
 
@@ -745,6 +748,8 @@ pytest
 ```
 
 The test suite covers ingestion, filtering, scoring, the subject endpoints and worker behavior.
+
+GitHub Actions runs the tests on every push. The `main` branch is protected: changes go through a pull request, and the CI `test` job must pass before merging.
 
 ---
 
