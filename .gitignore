@@ -218,4 +218,4 @@ __marimo__/
 .streamlit/secrets.toml
 .vscode/
 DriftWatch/theme_cache/
-DS_Store
+.DS_Store
