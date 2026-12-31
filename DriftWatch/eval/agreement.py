@@ -1,19 +1,22 @@
 """Compare my hand labels with the AI's labels.
 
 Usage (from the inner DriftWatch folder):
-    .venv/bin/python eval/agreement.py
+    .venv/bin/python eval/agreement.py        # compare with the v8 labels (default)
+    .venv/bin/python eval/agreement.py v6     # compare with the older v6 labels
 
 Reads eval/hand_check_<id>.csv (my labels) and
-theme_cache/v6/<model>/entity_<id>.json (the AI's labels).
+theme_cache/<version>/<model>/entity_<id>.json (the AI's labels).
 """
 import csv
 import json
 import os
+import sys
 from pathlib import Path
 
 EVAL_DIR = Path(__file__).parent
 MODEL = os.environ.get("LLM_MODEL", "qwen3.5-9b-mlx")
-CACHE = EVAL_DIR.parent / "theme_cache" / "v6" / MODEL
+VERSION = sys.argv[1] if len(sys.argv) > 1 else "v8"
+CACHE = EVAL_DIR.parent / "theme_cache" / VERSION / MODEL
 
 
 def norm(label: str) -> str:
@@ -47,7 +50,7 @@ def main() -> None:
 
     if total_rows:
         print(f"\nOverall: {total_same}/{total_rows} agree "
-              f"({100 * total_same / total_rows:.0f}%)  model={MODEL}")
+              f"({100 * total_same / total_rows:.0f}%)  model={MODEL}  labels={VERSION}")
     print(f"\nDisagreements ({len(misses)}):")
     for entity_id, title, mine, ai in misses:
         print(f"  [{entity_id}] {title}\n        me: {mine}  |  AI: {ai}")
