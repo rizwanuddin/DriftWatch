@@ -17,7 +17,7 @@ For each company:
 Run from the inner DriftWatch folder, with Docker and the LM Studio server running:
     LLM_MODEL=<model id> .venv/bin/python eval/theme_score.py --check 20 2 4 5  # label check only
     LLM_MODEL=<model id> .venv/bin/python eval/theme_score.py 2 4 5             # full score
-Labels are cached in theme_cache/v6/<model id>/, so a rerun does not ask the LLM again.
+Labels are cached in theme_cache/v8/<model id>/, so a rerun does not ask the LLM again.
 """
 from __future__ import annotations
 
@@ -51,7 +51,8 @@ SEED = 42
 OTHER = "Other"
 NOT_ABOUT = "Not about this company"
 LLM_URL = os.environ.get("LLM_URL", "http://localhost:1235/v1").rstrip("/")
-CACHE_ROOT = Path("theme_cache/v6")
+CACHE_ROOT = Path("theme_cache/v8")
+THEMES_FROM = Path("theme_cache/v6")  # v7/v8 changed only the label prompt: reuse v6 themes
 # Articles already checked by hand (eval/round*_checked.csv): never used as
 # prompt examples, never picked again for a new check.
 EVAL_DIR = Path(__file__).parent
@@ -104,16 +105,22 @@ meaning. It must be a topic, not a change, pivot, shift or trend.
 Answer in this exact format and nothing else:
 Theme name: one-line meaning"""
 
-LABEL_PROMPT = """Which theme or themes is this news article mainly about?
+LABEL_PROMPT = """Which ONE theme is this news article mainly about?
 Themes:
 {themes}
-- {other}: about {name}, but none of the themes above
-- {not_about}: the article is not mainly about {name}
+- {other}: about {name}, but none of the themes above is the main point
+- {not_about}: the article is mainly about a different company or person
+
+Rules:
+1. If the article is mainly about a different company (a rival, partner or
+   supplier) and {name} is only mentioned or compared, answer "{not_about}".
+2. Choose the theme of the article's MAIN point, not one that is only
+   mentioned. No theme is a default: if none is the main point, answer "{other}".
 
 Article title: {title}
 Article text: {text}
 
-Answer with exactly ONE theme name, the main one, copied exactly. Nothing else.
+Answer with exactly ONE theme name, copied exactly. Nothing else.
 Theme:"""
 
 
@@ -279,6 +286,13 @@ class Subject:
         self.articles = self.data["articles"]
         self.path = CACHE_ROOT / re.sub(r"[^\w.-]", "_", model) / f"entity_{entity_id}.json"
         self.cache = json.loads(self.path.read_text()) if self.path.exists() else {}
+        old = THEMES_FROM / self.path.parent.name / self.path.name
+        if "themes" not in self.cache and old.exists():
+            # Same themes as v6, fresh labels: so only the labeller changes.
+            self.cache = {k: v for k, v in json.loads(old.read_text()).items()
+                          if k not in ("labels", "raw")}
+            self.cache.update(labels={}, raw={})
+            self._save()
         if "themes" not in self.cache:
             self._make_themes()
 
