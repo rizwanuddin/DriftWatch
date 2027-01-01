@@ -813,8 +813,36 @@ The application supports pooled PostgreSQL connection URLs and uses a bounded co
 
 ---
 
+## Accuracy evaluation
+
+I tested whether a theme-based score can tell companies whose news story
+changed from companies whose story stayed steady. A local LLM
+(Qwen 3.5 9B, run in LM Studio) gives each article one theme, and the score
+measures how much of the coverage moved between themes from the first year
+to the last year, with a shuffle test for luck.
+
+The method and my predictions were committed to git before the test
+companies' data was fetched, and the pass mark was not changed afterwards.
+
+| Test companies (unseen) | Predicted | Result |
+|---|---|---|
+| WeWork | changed | steady (wrong) |
+| Coca-Cola | steady | steady (right) |
+| Procter & Gamble | steady | steady (right) |
+
+- The model's article labels agreed with my own hand labels on 50% of 90
+  unseen articles (baseline 31%).
+- It caught a clear change of business focus (Meta: metaverse to AI), but it
+  missed WeWork's financial collapse and flagged Costco because of one big
+  news story. It measures news topics, not strategy itself.
+
+Full method, numbers and failure analysis: [`DriftWatch/eval/results.md`](DriftWatch/eval/results.md).
+
+---
+
 ## Current limitations
 
+- The theme-shift score separated changed from steady companies only partly in testing (see Accuracy evaluation).
 - Search engine archives are not exhaustive.
 - Semantic distance measures language similarity, not factual truth.
 - Relevance thresholds may require tuning for different topics.
