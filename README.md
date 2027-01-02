@@ -830,8 +830,10 @@ companies' data was fetched, and the pass mark was not changed afterwards.
 | Coca-Cola | steady | steady (right) |
 | Procter & Gamble | steady | steady (right) |
 
-- The model's article labels agreed with my own hand labels on 50% of 90
-  unseen articles (baseline 31%).
+- The model's article labels agreed with reference labels on 50% of 90
+  unseen articles (baseline 31%). The reference labels were drafted by a
+  second, larger LLM (Claude), not hand-labelled by me, so this is
+  model-vs-model agreement, not human accuracy.
 - It caught a clear change of business focus (Meta: metaverse to AI), but it
   missed WeWork's financial collapse and flagged Costco because of one big
   news story. It measures news topics, not strategy itself.

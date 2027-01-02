@@ -1,10 +1,10 @@
-"""Compare my hand labels with the AI's labels.
+"""Compare the reference labels with the AI's labels.
 
 Usage (from the inner DriftWatch folder):
     .venv/bin/python eval/agreement.py        # compare with the v8 labels (default)
     .venv/bin/python eval/agreement.py v6     # compare with the older v6 labels
 
-Reads eval/hand_check_<id>.csv (my labels) and
+Reads eval/hand_check_<id>.csv (reference labels, column my_label) and
 theme_cache/<version>/<model>/entity_<id>.json (the AI's labels).
 """
 import csv
@@ -53,7 +53,7 @@ def main() -> None:
               f"({100 * total_same / total_rows:.0f}%)  model={MODEL}  labels={VERSION}")
     print(f"\nDisagreements ({len(misses)}):")
     for entity_id, title, mine, ai in misses:
-        print(f"  [{entity_id}] {title}\n        me: {mine}  |  AI: {ai}")
+        print(f"  [{entity_id}] {title}\n        ref: {mine}  |  AI: {ai}")
 
 
 if __name__ == "__main__":
